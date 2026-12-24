@@ -1,9 +1,16 @@
-/**
- * Config automática do Bot 24/7.
- * URL + OWNER_TOKEN fixos — não precisa o usuário preencher no card.
- * O MESMO OWNER_TOKEN deve estar nas env vars do serviço no Render.
- */
-window.OCTO_BOT_CONFIG = window.OCTO_BOT_CONFIG || {
-  url: (typeof location !== "undefined" && /^https?:/.test(location.origin) ? location.origin : "") + "/bot",
-  token: "5a7affdc9cdf9d970febaf4819816b53",
-};
+(function () {
+  var KEY = 'octo_owner_token';
+  try { if (location.hash === '#trocar-senha') localStorage.removeItem(KEY); } catch (e) {}
+  window.OCTO_BOT_CONFIG = {
+    url: (typeof location !== 'undefined' && /^https?:/.test(location.origin) ? location.origin : '') + '/bot',
+    get token() {
+      var t = '';
+      try { t = localStorage.getItem(KEY) || ''; } catch (e) {}
+      if (!t && navigator.userActivation && navigator.userActivation.isActive) {
+        t = (prompt('Senha do dono (OWNER_TOKEN):') || '').trim();
+        if (t.length >= 24) { try { localStorage.setItem(KEY, t); } catch (e) {} }
+      }
+      return t;
+    },
+  };
+})();
