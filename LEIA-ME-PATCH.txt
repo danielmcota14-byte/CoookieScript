@@ -1,0 +1,16 @@
+PATCH: Render com Node nativo (sem Docker)
+
+1. Extraia este zip na RAIZ do projeto (junto do start.mjs), substituindo os arquivos.
+2. No .gitignore do projeto, acrescente uma linha com:  .env
+   Se o .env já foi enviado ao GitHub, revogue as chaves que estão nele.
+3. Envie ao GitHub.
+4. No Render (serviço Node), com o Root Directory vazio:
+     Build Command:  node render.mjs build
+     Start Command:  node render.mjs
+5. Environment:
+     OWNER_TOKEN = senha NOVA, com 24 caracteres ou mais
+     DATA_DIR    = /data   (só se houver um disco montado em /data)
+6. Use "Clear build cache & deploy".
+
+Trocar a senha salva no navegador: abra a página com #trocar-senha no fim
+do endereço e recarregue.
