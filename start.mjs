@@ -16,6 +16,16 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
+// Carrega o .env da raiz (não sobrescreve variáveis já definidas no terminal/host)
+const ENV_FILE = path.join(ROOT, ".env");
+if (fs.existsSync(ENV_FILE)) {
+  for (const linha of fs.readFileSync(ENV_FILE, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const m = linha.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (!m) continue;
+    const valor = m[2].replace(/^["']|["']$/g, "");
+    if (valor && !(m[1] in process.env)) process.env[m[1]] = valor;
+  }
+}
 // Guard global: proxy/stream não pode derrubar o processo
 process.on("uncaughtException", (err) => {
   const code = err && err.code;

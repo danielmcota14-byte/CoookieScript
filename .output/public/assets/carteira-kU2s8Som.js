@@ -1,0 +1,1 @@
+import{B as e,I as t,U as n,c as r}from"./index-CKZMO-q9.js";var i=n(e()),a=t();function o(){return i.useEffect(()=>{window.location.replace(r)},[]),a.jsxs(`p`,{className:`p-6 text-sm`,children:[`Abrindo o OctoCookie… `,a.jsx(`a`,{href:r,className:`underline`,children:`clique aqui`}),` se não abrir.`]})}export{o as component};

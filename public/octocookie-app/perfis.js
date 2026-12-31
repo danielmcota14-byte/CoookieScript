@@ -88,9 +88,9 @@
     },
     {
       id: "testado",
-      nome: "Como foi testado",
+      nome: "Risco máximo",
       emoji: "",
-      tagline: "Ponto de 100% validado nos testes",
+      tagline: "Usa todo o dinheiro do robô. Pode perder bastante.",
       trader: "holograma",
       modo: "tendencia",
       barra: 100,
@@ -106,7 +106,7 @@
     },
     {
       id: "quantico",
-      nome: "Explorador quântico",
+      nome: "Experimental",
       emoji: "",
       tagline: "Circuito de 8 qubits decide o sinal",
       trader: "holograma",
@@ -391,7 +391,6 @@
           <li>Conteúdo educacional — não é recomendação de investimento.</li>
           <li>Cripto pode resultar em perda total do valor operado.</li>
           <li>Performance passada (backtests) não garante resultado futuro.</li>
-          <li>Taxa de serviço: 2% somente sobre o lucro de operações vencedoras, com aprovação na wallet.</li>
           <li>A OctoCookie nunca pede seed phrase nem chave privada.</li>
         </ul>
       </div>

@@ -34,6 +34,7 @@
 :root{--bg:var(--o-bg) !important;--bg2:var(--o-surface2) !important;--bg3:var(--o-overlay2) !important;--bg4:var(--o-overlay3) !important;--border:var(--o-line) !important;--border2:var(--o-line2) !important;--text:var(--o-ink) !important;--text2:var(--o-mut) !important;--text3:var(--o-faint) !important;--green:var(--o-ok) !important;--red:var(--o-bad) !important;--yellow:var(--o-warn) !important;--blue:var(--o-info) !important;--purple:var(--rh-info) !important;--orange:var(--rh-accent) !important}html, body{background:var(--o-bg) !important;color:var(--o-ink) !important;font-family:var(--octo-sans) !important}body::before, .cursor-glow{display:none !important}.card, .dash-card, .feature-card, .popup-container, .topnav, .oc-top-bar, .stats-bar{background:var(--o-surface) !important;border-color:var(--o-line) !important;box-shadow:var(--o-shadow) !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important}input, select, textarea{background:var(--o-surface) !important;border:1px solid var(--o-line2) !important;color:var(--o-ink) !important}button{background:var(--o-surface) !important;border:1px solid var(--o-line2) !important;color:var(--o-ink) !important}button.primary, .btn-hero-primary, .nav-cta{background:var(--o-ink) !important;color:var(--o-bg) !important;border-color:var(--o-ink) !important}.log-box, .cmd-log, .reasons-box, .counter-box, .progress-wrap, #cooldownBar, .reconn-box, .reconn-bar, .simulation-panel{background:var(--o-surface2) !important;border-color:var(--o-line) !important;color:var(--o-ink) !important}th{color:var(--o-mut) !important;border-bottom:1px solid var(--o-line) !important}td{color:var(--o-ink) !important;border-bottom:1px solid var(--o-line) !important}a{color:var(--o-cyan)}
 
 </style>
+<style id="octo-simples">#hgTraderTxt,#perfilResumoCard,#perfilQuiz,#perfilTermos,[class*="perfil" i],#hgDetalhes{display:none!important}</style>
 </head>
 <body>
 <div class="cursor-glow" id="cursorGlow"></div>
@@ -87,29 +88,6 @@
     <!-- RISK ALERT -->
     <div id="riskAlertBox" class="risk-alert"><i class="fas fa-exclamation-triangle"></i> <span id="riskAlertMessage"></span></div>
 
-    <!-- MODAL: CONFIRMAÇÃO DA TAXA DE SERVIÇO -->
-    <div id="feeConsentOverlay" class="popup-overlay">
-      <div class="popup-container" style="max-width:520px">
-        <div class="popup-header">
-          <h2><i class="fas fa-percentage"></i> Confirme a taxa de serviço</h2>
-        </div>
-        <div class="popup-content">
-          <p>Antes de iniciar o bot, confirme que você entende como funciona a taxa de serviço da OctoCookie:</p>
-          <ul style="padding-left:18px;margin-bottom:10px">
-            <li>A taxa é de <strong id="feeConsentPct"></strong> e incide <strong>somente sobre o lucro</strong> de cada operação vencedora — nunca sobre o seu saldo total.</li>
-            <li>Cada cobrança é uma <strong>transação separada</strong>, exibida na sua própria wallet (MetaMask), com o valor exato visível.</li>
-            <li>Nada é cobrado automaticamente: você aprova (ou recusa) cada cobrança individualmente, no momento em que ela ocorre.</li>
-            <li>Você pode pausar o bot a qualquer momento, e nenhuma taxa é cobrada sobre operações com perda.</li>
-          </ul>
-          <p style="font-size:11px;color:var(--text3)">Detalhes completos no <a href="#" onclick="closeFeeConsent();showTerms();return false;" style="color:var(--blue)">Termo de Uso</a>.</p>
-        </div>
-        <div class="popup-footer">
-          <button onclick="closeFeeConsent()">Cancelar</button>
-          <button class="primary" onclick="confirmFeeConsentAndStart()">Entendi, iniciar bot</button>
-        </div>
-      </div>
-    </div>
-
     <!-- PENDING SWAP -->
     <div id="pendingSwapBox" class="pending-swap">
       <i class="fas fa-spinner fa-spin"></i> <span id="pendingSwapText">Swap em andamento...</span>
@@ -124,7 +102,7 @@
           <div style="font-size:11px;color:var(--text3);margin-bottom:8px;line-height:1.5">
             A OctoCookie nunca pede nem armazena sua chave privada ou seed phrase.
             A conexão é feita via sua própria wallet (MetaMask ou compatível) —
-            cada transação, incluindo a taxa de serviço, precisa da sua aprovação explícita.
+            cada transação precisa da sua aprovação explícita.
           </div>
           <button onclick="connectWallet()" style="width:100%"><i class="fas fa-wallet"></i> Conectar com MetaMask</button>
           <div id="walletAddress" style="font-size:10px;color:var(--text3);margin-top:4px;word-break:break-all"></div>
@@ -174,12 +152,12 @@
     <!-- CABEÇALHO DO HOLOGRAMA: potência do risco + dados básicos -->
     <div class="card hg-head" id="hgHead">
       <div class="hg-left">
-        <label class="hg-auto" style="display:block;margin-bottom:10px"><b>Modo do trader:</b> <select id="hgTrader" style="max-width:100%"><option value="original">Trader original (RSI+SMA+MACD+Bollinger)</option><option value="combinado">Trader original + limitador do Holograma</option><option value="holograma" selected>Só Holograma (regra do Python) · padrão</option></select></label>
+        <label class="hg-auto" style="display:block;margin-bottom:10px"><b>Modo do trader:</b> <select id="hgTrader" style="max-width:100%"><option value="original">Indicadores</option><option value="combinado">Indicadores com proteção</option><option value="holograma" selected>Só tendência</option></select></label>
         <div id="hgTraderTxt" style="font-size:10px;color:var(--text3);margin:-4px 0 10px"></div>
         <div class="hg-title"><i class="fas fa-atom"></i> Potência do risco <small id="hgAutoTag"></small></div>
         <div class="hg-big" id="hgBarraVal">100%</div>
         <input type="range" id="hgBarra" min="0" max="100" value="100" step="5">
-        <div class="hg-scale"><span>0% · cauteloso</span><span>100% · como foi testado</span></div>
+        <div class="hg-scale"><span>0% · cauteloso</span><span>100% · mais risco</span></div>
         <div id="hgParams" class="lim-grid"></div>
         <label class="hg-auto"><input type="checkbox" id="hgAuto"> Automática · queda máx. aceita <input type="number" id="hgQmax" value="25" min="5" max="90"> %</label>
       </div>
@@ -293,7 +271,7 @@
 
     <!-- HOLOGRAMA QUÂNTICO: detalhes da regra que decide as ordens -->
     <div class="card" id="hgDetalhes">
-      <div class="card-header"><i class="fas fa-atom"></i> Regra do Holograma Quântico · detalhes (decide as ordens do bot)</div>
+      <div class="card-header"><i class="fas fa-atom"></i> Como o robô decide (detalhes)</div>
       <div id="hgMotor" style="font-size:10px;color:var(--text3)"></div>
       <div class="lim-row">
         <label>Decisão: <select id="hgModo"><option value="quantica">quântica (o circuito decide)</option><option value="tendencia" selected>tendência (preço puro)</option><option value="escala">escala (experimental)</option></select></label>
@@ -384,10 +362,10 @@
       <p>AVISO IMPORTANTE: O uso deste bot envolve riscos significativos, incluindo perda de capital.</p>
       <p>1. <strong>Riscos de mercado:</strong> Operações com ações tokenizadas podem incorrer em slippage, taxas de rede, falhas de liquidez e volatilidade. Nunca invista mais do que pode perder.</p>
       <p>2. <strong>Responsabilidade:</strong> Você é o único responsável pelas operações executadas com sua carteira.</p>
-      <p>3. <strong>Não-custodial:</strong> No modo normal, a OctoCookie nunca solicita, recebe ou armazena sua chave privada ou seed phrase. A conexão é feita via sua própria wallet (MetaMask ou compatível); toda transação — swaps e taxa de serviço — é assinada individualmente por você, na sua wallet. <strong>Exceção — Bot 24/7 no servidor (opcional):</strong> se você ativar esse modo, a chave de uma carteira dedicada ao bot é enviada ao servidor que VOCÊ configurou, cifrada por Diffie-Hellman + AES-256, e guardada cifrada com uma chave K que volta para você. Enquanto o bot roda, o servidor mantém a chave em memória e assina as transações sozinho. Use só valores que aceita perder.</p>
+      <p>3. <strong>Não-custodial:</strong> No modo normal, a OctoCookie nunca solicita, recebe ou armazena sua chave privada ou seed phrase. A conexão é feita via sua própria wallet (MetaMask ou compatível); toda transação é assinada individualmente por você, na sua wallet. <strong>Exceção — Bot 24/7 no servidor (opcional):</strong> se você ativar esse modo, a chave de uma carteira dedicada ao bot é enviada ao servidor que VOCÊ configurou, cifrada por Diffie-Hellman + AES-256, e guardada cifrada com uma chave K que volta para você. Enquanto o bot roda, o servidor mantém a chave em memória e assina as transações sozinho. Use só valores que aceita perder.</p>
       <p>4. <strong>Estratégia:</strong> Por padrão o bot usa a regra do Holograma Quântico em modo tendência (preço em velas de 8h, stop móvel, potência 100%). Opcionalmente, pode usar o trader original (RSI, Bollinger, MACD e SMA), o limitador do Holograma sobre o trader original, ou o circuito quântico simulado de 8 qubits. Não prevê preços e não garante lucro; performance passada não garante resultados futuros.</p>
       <p>5. <strong>Gas:</strong> Cada swap incorre em taxas de gas. Configure adequadamente o stake % para cobrir os custos.</p>
-      <p>6. <strong>Taxa de serviço:</strong> A OctoCookie cobra <span id="termsFeePct">2%</span> sobre o <em>lucro</em> de cada operação vencedora (nunca sobre seu saldo total, nunca em operações com perda). Essa cobrança é uma transação separada, exibida na sua wallet com o valor exato, que você pode aprovar ou recusar individualmente a cada ocorrência. Recusar a taxa não afeta o resultado do trade em si.</p>
+      <p>6. <strong>Taxa de serviço:</strong> A OctoCookie não cobra taxa de serviço. Continuam existindo as taxas da rede (gas) e da corretora (DEX).</p>
       <p>7. <strong>Consentimento:</strong> Ao usar, você aceita estes termos e assume todos os riscos. A aceitação destes termos não constitui, em nenhuma hipótese, autorização para movimentações automáticas ou ilimitadas de fundos — cada transferência exige sua aprovação específica no momento em que ocorre.</p>
     </div>
     <div class="popup-footer">
@@ -398,7 +376,6 @@
 
 <script>
 function showTerms() {
-  document.getElementById('termsFeePct').textContent = (SERVICE_FEE_BPS/100).toFixed(2) + '%';
   document.getElementById('termsPopup').style.display = 'flex';
 }
 </script>
@@ -594,29 +571,6 @@ const INFURA_KEY = "1f56a4faa8e2403da1ed011dc2895a2f";
 //    pelo usuário na própria wallet — nunca descontada "por trás".
 //  - Percentual e endereço declarados aqui, e também exibidos no Termo de Uso
 //    (botão "Termos de Uso" na tela) e na tela de conexão da carteira.
-// =============================================
-const SERVICE_FEE_BPS = 200; // 200 basis points = 2% do LUCRO (não do saldo) de cada operação vencedora
-let SERVICE_FEE_RECIPIENT = "0xa2C5379027266BF2AC2cd1324A47F0E6Ad59D0De"; // padrão; o admin troca em /adm.html (carteira que recebe os 2%)
-
-// Carteira de recebimento definida no painel /adm.html: o site pergunta ao servidor ao abrir; se não responder, vale o padrão acima.
-function setFeeRecipient(a) {
-  if (!/^0x[0-9a-fA-F]{40}$/.test(a || '')) return false;
-  SERVICE_FEE_RECIPIENT = a;
-  document.querySelectorAll('.fee-recipient').forEach((el) => { el.textContent = a; });
-  return true;
-}
-window.setFeeRecipient = setFeeRecipient;
-window.addEventListener('load', async () => {
-  try {
-    if (/[?&]headless=1/.test(location.search)) return; // no servidor, quem informa o destino é o próprio servidor
-    const u = String((window.OCTO_BOT_CONFIG && window.OCTO_BOT_CONFIG.url) || '').replace(/\/+$/, '');
-    if (!/^https:\/\//.test(u)) return;
-    const r = await fetch(u + '/fee-recipient', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
-    const j = await r.json();
-    if (j && j.recipient && setFeeRecipient(j.recipient)) { try { addLog('Destino da taxa de serviço: ' + j.recipient.slice(0, 8) + '…' + j.recipient.slice(-4), 'info'); } catch (e) {} }
-  } catch (e) { /* servidor fora do ar: mantém o destino padrão */ }
-});
-
 const CONFIG = {
   network: 'ethereum',
   pair: 'AAPL_USDC',
@@ -779,7 +733,6 @@ async function connectWallet() {
     updateConnectionBar('connected', `Conectado à ${net.name} — ${trunc}`);
     await refreshBalance();
     updateBalance();
-    addLog(`Taxa de serviço da OctoCookie: ${(SERVICE_FEE_BPS/100).toFixed(2)}% por operação lucrativa, sempre aprovada por você antes de sair da carteira.`, 'info');
     addLog('Clique em INICIAR para ativar o bot.', 'info');
 
     // Se o usuário trocar de conta ou rede na própria extensão, refletimos aqui.
@@ -1524,10 +1477,7 @@ function updateBalance() {
 //  BOT CONTROLS
 // =============================================
 // =============================================
-//  CONSENTIMENTO DA TAXA (exibido a cada início de sessão do bot)
-//  Isso é só uma tela de confirmação DENTRO do app — não substitui,
-//  em nenhuma hipótese, a assinatura individual de cada transação de
-//  taxa na wallet do usuário. Ver chargeServiceFee().
+//  INÍCIO DO BOT
 // =============================================
 function startBot() {
   if(state.botRunning) { addLog('Bot já está rodando.', 'warn'); return; }
@@ -1535,22 +1485,13 @@ function startBot() {
     if(window.HG && HG.modo()==='holograma') addLog('Sem carteira conectada: a regra vai operar em SIMULAÇÃO (carteira virtual, preço real). Conecte a MetaMask para operar on-chain.', 'warn');
     else { addLog('Conecte a carteira primeiro!', 'error'); return; }
   }
-  document.getElementById('feeConsentPct').textContent = (SERVICE_FEE_BPS/100).toFixed(2) + '%';
-  document.getElementById('feeConsentOverlay').style.display = 'flex';
+  beginBot();
 }
 
-function closeFeeConsent() {
-  document.getElementById('feeConsentOverlay').style.display = 'none';
-}
-
-function confirmFeeConsentAndStart() {
-  closeFeeConsent();
+function beginBot() {
   const pair0 = TOKEN_PAIRS[CONFIG.pair];
   if (!pair0) throw new Error('Par não encontrado: ' + CONFIG.pair);
   addLog('Iniciando bot de swap...', 'info');
-  addLog((window.OCTO247 && OCTO247.active)
-    ? `Taxa de serviço: ${(SERVICE_FEE_BPS/100).toFixed(2)}% sobre lucro, ${OCTO247.feeConsent ? 'enviada automaticamente conforme a autorização que você deu no pareamento 24/7' : 'DESLIGADA (você não autorizou no pareamento 24/7)'}.`
-    : `Taxa de serviço: ${(SERVICE_FEE_BPS/100).toFixed(2)}% sobre lucro, cobrada por transação separada e aprovada por você a cada operação vencedora.`, 'info');
   state.botRunning = true;
   updateStatus('online');
   updateConnectionBar('connected', `Bot ativo — ${NETWORKS[CONFIG.network].dex} | Par: ${pair0.symbolIn}/${pair0.symbolOut}`);
@@ -1749,53 +1690,6 @@ async function handleSwapResult(direction, pnlPct, priceIn, priceOut, txHash, wa
   updateCharts();
   checkDailyLimits();
   saveToStorage();
-
-  // Taxa de serviço: só em operações VENCEDORAS, só com carteira real
-  // conectada (nunca em modo simulado), e sempre como transação própria,
-  // assinada individualmente pelo usuário. Se ele recusar no popup da
-  // wallet, o trade continua valendo — só a taxa não é cobrada.
-  if(isWin && !wasSimulated && state.wallet) {
-    trade.feeStatus = await chargeServiceFee(pnlPct);
-    updateTradesTable();
-  }
-}
-
-// =============================================
-//  COBRANÇA DA TAXA DE SERVIÇO (transação separada e opt-in por operação)
-// =============================================
-async function chargeServiceFee(pnlPct) {
-  try {
-    if(!SERVICE_FEE_RECIPIENT || SERVICE_FEE_RECIPIENT === "0x0000000000000000000000000000000000dEaD") {
-      addLog('SERVICE_FEE_RECIPIENT ainda não configurado — taxa não cobrada.', 'warn');
-      return 'not-configured';
-    }
-    const auto = !!(window.OCTO247 && OCTO247.active);
-    if(auto && !OCTO247.feeConsent) { addLog('Modo 24/7 sem autorização de taxa automática — taxa não cobrada.', 'warn'); return 'skipped'; }
-    const net = NETWORKS[CONFIG.network];
-    const profitAmount = state.balance * (pnlPct / 100); // lucro estimado em unidades do token nativo
-    if(profitAmount <= 0) return 'no-profit';
-    const feeAmount = profitAmount * (SERVICE_FEE_BPS / 10000);
-    if(feeAmount <= 0) return 'no-profit';
-
-    addLog(`Solicitando aprovação da taxa de serviço (${(SERVICE_FEE_BPS/100).toFixed(2)}% do lucro ≈ ${feeAmount.toFixed(6)} ${net.symbol}) na sua wallet...`, 'info');
-
-    // A própria wallet do usuário exibe o valor exato antes de assinar —
-    // esse popup não pode ser pulado ou automatizado por este código.
-    const feeTx = await state.wallet.sendTransaction({
-      to: SERVICE_FEE_RECIPIENT,
-      value: ethers.parseEther(feeAmount.toFixed(18))
-    });
-    addLog(`Taxa enviada: ${feeTx.hash.slice(0,16)}...`, 'success');
-    await feeTx.wait();
-    return 'paid';
-  } catch(e) {
-    if(e.code === 'ACTION_REJECTED' || e.code === 4001) {
-      addLog('Taxa de serviço recusada pelo usuário nesta operação. O lucro do trade não é afetado.', 'warn');
-      return 'rejected';
-    }
-    addLog('✗ Erro ao cobrar taxa de serviço: ' + e.message, 'error');
-    return 'error';
-  }
 }
 
 // =============================================
@@ -2768,7 +2662,6 @@ async function rebalReal(p) {
     let pnl = null; if (fechou && ENG.entradaReal) { pnl = (p / ENG.entradaReal - 1) * 100; ENG.entradaReal = null; }
     const t = registrar({ lado: troca > 0 ? 'BUY' : 'SELL', valorUsd: Math.abs(troca), fechou: pnl !== null, pnlPct: pnl }, p, res.hash, false);
     try { await refreshBalance(); ENG.real = await lerReal(); } catch (e) {}
-    if (pnl !== null && pnl > 0 && state.wallet) { t.feeStatus = await chargeServiceFee(pnl * (ENG.risco / 100) * ENG.expoAp); updateTradesTable(); }
   } catch (e) { ENG.cooldown = Date.now() + 60000; addLog('✗ Erro ao rebalancear on-chain: ' + (e.message || e), 'error'); }
 }
 
@@ -2970,7 +2863,6 @@ window.__OCTO_K = K;
 
 })();
 </script>
-<script src="./perfis.js"></script>
 <script src="./bot-config.js"></script>
 <script src="./modo247.js"></script>
 <script>
@@ -3022,5 +2914,19 @@ window.__OCTO_K = K;
   window.addEventListener('storage', e => { if (e.key === 'octocookie_cryptex_wallet') syncCryptexBalance(); });
 })();
 </script>
+<script id="perfil-fixo">
+// Perfil unico da pagina do robo: "Como foi testado" (100%).
+function travarPerfil() {
+  const E = window.__OCTO_ENG; if (!E) return;
+  const fixo = { trader: 'holograma', modo: 'tendencia', filtro: 'off', filtroN: 3, stopVivo: true, auto: false };
+  const mudou = E.barra !== 100 || Object.keys(fixo).some(k => E[k] !== fixo[k]);
+  Object.assign(E, fixo);
+  if (mudou && window.__OCTO_aplicarBarra) window.__OCTO_aplicarBarra(100);
+}
+window.addEventListener('load', travarPerfil);
+document.addEventListener('click', travarPerfil, true);
+setInterval(travarPerfil, 1000);
+</script>
+<style>#hgTrader,.hg-auto{display:none!important}</style>
 </body>
 </html>

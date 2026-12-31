@@ -1,0 +1,1 @@
+import{B as e,I as t,U as n}from"./index-CKZMO-q9.js";var r=n(e()),i=t();function a(){return r.useEffect(()=>{window.location.replace(`/adm.html`)},[]),i.jsxs(`p`,{className:`p-6 text-sm text-muted-foreground`,children:[`Abrindo o painel… `,i.jsx(`a`,{href:`/adm.html`,className:`underline`,children:`clique aqui`}),` se não abrir.`]})}export{a as component};

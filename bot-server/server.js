@@ -8,7 +8,8 @@
  *   POST /247/disarm  → para o bot e apaga a chave da memória
  *   POST /247/wipe    → disarm + apaga o cofre
  *   GET  /247/status  → estado completo (com token)
- * Todas as rotas /247 exigem  Authorization: Bearer <OWNER_TOKEN>.
+ * Todas as rotas /247 exigem  Authorization: Bearer <ID token do Firebase>.
+ * Cada usuário (uid) tem o próprio cofre, bot e log.
  */
 import express from 'express';
 import cors from 'cors';
@@ -18,6 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ethers } from 'ethers';
 import { newHello, openRequest, normalizePk, Vault } from './vault.js';
 import { Runner } from './runner.js';
+import { UserBots } from './users.js';
 import { createFirebaseVerifier, isAdmin, parseList, AuthError } from './firebase-auth.js';
 import { loadTokenConfig } from './token/config.js';
 import { ChainService } from './token/chain.js';
@@ -27,8 +29,8 @@ import { createTokenRouters } from './token/router.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIELD_IDS = new Set(['networkSelect', 'tradePairSelect', 'stakePct', 'slPct', 'tpPct', 'maxTradesInput', 'securityLevel', 'riskLevel', 'usarLimDia']);
 
-// Estratégia ÚNICA do automático 24/7, travada: perfil "Como foi testado"
-// (perfis.js id "testado") — Só Holograma, tendência, barra 100, filtro
+// Estratégia ÚNICA do automático 24/7, travada: perfil "30% fixo"
+// (perfis.js id "testado") — Só Holograma, tendência, barra 30, filtro
 // off, stop móvel. paramsBarra(100): exposição 100%, stop 8%, limiar
 // 3.5%, janela 30 velas de 8h. O servidor IGNORA qualquer perfil (hg)
 // enviado pelo cliente e qualquer par que não seja ETH_USDT: o automático
@@ -60,7 +62,7 @@ export const DEFAULT_ADMIN_EMAIL = 'danimcota@gmail.com'; // login único do pai
 export const FEE_MSG_HEAD = 'OctoCookie — destino da taxa de serviço (2%)';
 const ADSTERRA_BASE = 'https://api3.adsterratools.com/publisher';
 
-export function createApp({ vault, runner, ownerToken, masterKey, adminToken = '', adminUids = [], adminEmails = [], verifyIdToken = null, adsterraToken = '', fetchFn = fetch, origins = '*', logs = [], now = () => Date.now(), token = null }) {
+export function createApp({ vault, users = null, masterKey, adminToken = '', adminUids = [], adminEmails = [], verifyIdToken = null, adsterraToken = '', fetchFn = fetch, origins = '*', logs = [], now = () => Date.now(), token = null }) {
   const app = express();
   app.disable('x-powered-by');
   app.use(cors({ origin: origins === '*' ? true : origins.split(',').map((s) => s.trim()), allowedHeaders: ['Content-Type', 'Authorization'] }));
@@ -72,7 +74,8 @@ export function createApp({ vault, runner, ownerToken, masterKey, adminToken = '
   const masterKeyValid = isValidMasterKey(masterKey);
   const effectiveMasterKey = masterKeyValid ? String(masterKey).trim() : '';
 
-  const publicStatus = () => ({ ok: true, status: 'ok', running: runner.armed() && !!runner.snap?.running, armed: runner.armed(), symbol: 'ETHUSDT', price: runner.snap?.price || null, lastError: runner.lastError || null, reiniciaSozinhoDisponivel: masterKeyValid });
+  // Público: só o agregado. Nada de endereço, saldo ou erro de um usuário.
+  const publicStatus = () => { const r = (users?.all() || []).map((u) => u.runner); return { ok: true, status: 'ok', running: r.some((x) => x.armed() && !!x.snap?.running), armed: r.some((x) => x.armed()), symbol: 'ETHUSDT', price: r.find((x) => x.snap?.price)?.snap.price || null, lastError: null, reiniciaSozinhoDisponivel: masterKeyValid }; };
   app.get('/', (_q, r) => r.json(publicStatus()));
   app.get('/health', (_q, r) => r.json({ ok: true }));
   app.get('/status', (_q, r) => r.json(publicStatus()));
@@ -147,53 +150,67 @@ export function createApp({ vault, runner, ownerToken, masterKey, adminToken = '
     res.status(r.ok ? 200 : 502).json(r.ok ? j : { erro: 'Adsterra respondeu HTTP ' + r.status, detalhe: j });
   }));
 
-  // ---- /247: token do dono + limite de tentativas por IP ----
+  // ---- /247: login do site (ID token do Firebase) + limite de tentativas por IP ----
   const hits = new Map();
-  app.use('/247', (req, res, next) => {
-    if (!ownerToken || ownerToken.length < 24) return res.status(503).json({ erro: 'Servidor sem OWNER_TOKEN (mín. 24 caracteres): modo 24/7 desativado.' });
+  app.use('/247', async (req, res, next) => {
+    if (!users || !verifyIdToken) return res.status(503).json({ erro: 'Modo 24/7 desativado: defina FIREBASE_PROJECT_ID no servidor.' });
     const ip = req.ip, t = now(), arr = (hits.get(ip) || []).filter((x) => t - x < 60_000);
     arr.push(t); hits.set(ip, arr);
     if (arr.length > 60) return res.status(429).json({ erro: 'Muitas requisições. Aguarde um minuto.' });
-    const h = req.headers.authorization || '';
-    if (!h.startsWith('Bearer ') || !sameToken(h.slice(7), ownerToken)) return res.status(401).json({ erro: 'Token inválido.' });
     res.set('Cache-Control', 'no-store');
-    next();
+    const h = req.headers.authorization || '';
+    if (!h.startsWith('Bearer ')) return res.status(401).json({ erro: 'Entre na sua conta.' });
+    try {
+      const account = await verifyIdToken(h.slice(7));
+      if (!account.email) return res.status(403).json({ erro: 'Entre com uma conta de e-mail ou Google.' });
+      req.bot = users.get(account.uid);
+      next();
+    } catch (e) { res.status(e instanceof AuthError ? e.status : 401).json({ erro: e.message || 'Login inválido.' }); }
   });
 
   const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(400).json({ erro: e.message || 'erro' }); } };
+  // Uma operação por vez para cada usuário (evita ligar duas vezes ou trocar a carteira no meio).
+  const exclusive = (fn) => wrap(async (req, res) => {
+    const u = req.bot;
+    if (u.busy) throw new Error('Aguarde a operação anterior terminar.');
+    const full = !u.runner.armed() && users.active() >= users.maxBots;
+    u.busy = true;
+    try { await fn(req, res, u, full); } finally { u.busy = false; }
+  });
 
   app.post('/247/hello', wrap(async (_q, res) => res.json(await newHello())));
 
-  app.post('/247/pair', wrap(async (req, res) => {
-    if (runner.armed()) throw new Error('Bot ligado: pare o 24/7 antes de trocar a carteira.');
+  app.post('/247/pair', exclusive(async (req, res, u) => {
+    if (u.runner.armed()) throw new Error('Bot ligado: pare o 24/7 antes de trocar a carteira.');
     const { payload, reply } = await openRequest(req.body);
     const { pk, addr } = normalizePk(payload.pk);
-    const k = await vault.create(pk, addr); // K aleatória; o servidor NÃO a guarda
+    const k = await u.vault.create(pk, addr); // K aleatória; o servidor NÃO a guarda
     res.json(await reply({ addr, k }));
   }));
 
-  app.post('/247/arm', wrap(async (req, res) => {
+  app.post('/247/arm', exclusive(async (req, res, u, full) => {
+    if (full) throw new Error('O servidor está no limite de bots ligados. Tente mais tarde.');
     const { payload, reply } = await openRequest(req.body);
-    const { pk, addr } = await vault.open(payload.k);
+    const { pk, addr } = await u.vault.open(payload.k);
     const fields = cleanFields(payload.fields);
     fields.tradePairSelect = 'ETH_USDT'; // automático: só ETH/USDT — ignora o par do manual
-    const cfg = { fields, hg: estrategia247(), fee: payload.fee === true }; // hg do cliente é ignorado: estratégia travada
+    const cfg = { fields, hg: estrategia247(), fee: false }; // hg do cliente é ignorado: estratégia travada
     if (payload.autoRearm === true) {
-      if (!masterKeyValid) throw new Error('Este servidor não tem SERVER_MASTER_KEY válida: "reiniciar sozinho" indisponível. Configure SERVER_MASTER_KEY no Render com `openssl rand -base64 32`, reinicie o serviço e tente de novo — ou desmarque "Reiniciar sozinho" para ligar o bot sem ele.');
-      await vault.saveRearm(payload.k, effectiveMasterKey);
-    } else vault.clearRearm();
-    vault.saveConfig(cfg);
-    await runner.start(pk, cfg);
+      if (!masterKeyValid) throw new Error('Este servidor não tem SERVER_MASTER_KEY válida: "reiniciar sozinho" indisponível. Configure SERVER_MASTER_KEY com `openssl rand -base64 32`, reinicie o serviço, ou desmarque a opção.');
+      await u.vault.saveRearm(payload.k, effectiveMasterKey);
+    } else u.vault.clearRearm();
+    u.vault.saveConfig(cfg);
+    await u.runner.start(pk, cfg);
     res.json(await reply({ addr, armado: true }));
   }));
 
-  app.post('/247/disarm', wrap(async (_q, res) => { await runner.stop(); vault.clearRearm(); res.json({ ok: true }); }));
-  app.post('/247/wipe', wrap(async (_q, res) => { await runner.stop(); vault.wipe(); res.json({ ok: true }); }));
+  app.post('/247/disarm', exclusive(async (_q, res, u) => { await u.runner.stop(); u.vault.clearRearm(); res.json({ ok: true }); }));
+  app.post('/247/wipe', exclusive(async (_q, res, u) => { await u.runner.stop(); u.vault.wipe(); res.json({ ok: true }); }));
 
-  app.get('/247/status', wrap(async (_q, res) => {
-    const s = runner.snap || {};
-    res.json({ pareado: vault.paired(), endereco: vault.address(), armado: runner.armed(), rodando: !!s.running, preco: s.price || null, saldo: s.balance ?? null,
-      ordensHoje: s.trades ?? 0, pnlDia: s.pnlDia ?? 0, ultimoErro: runner.lastError || null, reiniciaSozinho: !!vault.read(vault.rearmFile), reiniciaSozinhoDisponivel: masterKeyValid, logs: logs.slice(0, 40) });
+  app.get('/247/status', wrap(async (req, res) => {
+    const u = req.bot, s = u.runner.snap || {};
+    res.json({ pareado: u.vault.paired(), endereco: u.vault.address(), armado: u.runner.armed(), rodando: !!s.running, preco: s.price || null, saldo: s.balance ?? null,
+      ordensHoje: s.trades ?? 0, pnlDia: s.pnlDia ?? 0, ultimoErro: u.runner.lastError || null, reiniciaSozinho: !!u.vault.read(u.vault.rearmFile), reiniciaSozinhoDisponivel: masterKeyValid, logs: u.logs.slice(0, 40) });
   }));
 
   return app;
@@ -206,7 +223,8 @@ async function main() {
   const log = (m) => { const l = `${new Date().toISOString()} ${m}`; logs.unshift(l); if (logs.length > 200) logs.pop(); console.log(l); };
   const rpc = {}; if (process.env.RPC_URL_ETHEREUM) rpc.ethereum = process.env.RPC_URL_ETHEREUM;
   const vault = new Vault(dataDir);
-  const runner = new Runner({ appDir, dataDir, rpc, log, feeSource: () => vault.feeRecipient()?.recipient || null });
+  const feeSource = () => vault.feeRecipient()?.recipient || null; // destino da taxa: global, definido no /adm
+  const users = new UserBots({ dataDir, log, maxBots: Number(process.env.MAX_BOTS) || 3, newRunner: (dir, userLog) => new Runner({ appDir, dataDir: dir, appPort: 0, rpc, log: userLog, feeSource }) });
   const masterKey = process.env.SERVER_MASTER_KEY || '';
   // Validação no boot (fail-fast no log, não no arranque): sem chave válida o
   // bot continua a funcionar normalmente, só "reiniciar sozinho" fica
@@ -216,20 +234,14 @@ async function main() {
   else log('SERVER_MASTER_KEY configurada: "reiniciar sozinho" disponível.');
   const tokenCfg = loadTokenConfig(process.env), tokenChain = new ChainService(tokenCfg), tokenStore = new TokenStore(dataDir);
   tokenChain.inspect().then((i) => log(i.ready ? `Token verificado: ${i.info.symbol} (${i.info.decimals} casas) em ${tokenCfg.contract}.` : 'Token DESABILITADO: ' + i.issues.join(' | ')));
-  const app = createApp({ token: { cfg: tokenCfg, chain: tokenChain, store: tokenStore }, vault, runner, ownerToken: process.env.OWNER_TOKEN || '', masterKey, adminToken: process.env.ADMIN_TOKEN || '', adminUids: parseList(process.env.ADMIN_UIDS), adminEmails: parseList(process.env.ADMIN_EMAILS || DEFAULT_ADMIN_EMAIL).map((e) => e.toLowerCase()), verifyIdToken: createFirebaseVerifier({ projectId: process.env.FIREBASE_PROJECT_ID || 'octo-10d4f' }), adsterraToken: process.env.ADSTERRA_TOKEN || '', origins: process.env.ALLOWED_ORIGINS || '*', logs });
+  const app = createApp({ token: { cfg: tokenCfg, chain: tokenChain, store: tokenStore }, vault, users, masterKey, adminToken: process.env.ADMIN_TOKEN || '', adminUids: parseList(process.env.ADMIN_UIDS), adminEmails: parseList(process.env.ADMIN_EMAILS || DEFAULT_ADMIN_EMAIL).map((e) => e.toLowerCase()), verifyIdToken: createFirebaseVerifier({ projectId: process.env.FIREBASE_PROJECT_ID || 'octo-10d4f' }), adsterraToken: process.env.ADSTERRA_TOKEN || '', origins: process.env.ALLOWED_ORIGINS || '*', logs });
   const port = process.env.PORT || 3000;
-  app.listen(port, () => log(`Servidor 24/7 na porta ${port}. Carteira pareada: ${vault.address() || 'nenhuma'}.`));
-  if (!process.env.OWNER_TOKEN) log('OWNER_TOKEN ausente: rotas /247 desativadas.');
+  app.listen(port, () => log(`Servidor 24/7 na porta ${port}. Usuários com dados: ${users.stored().length}. Máximo de bots ligados: ${users.maxBots}.`));
   log('Painel /adm.html: login único ' + (process.env.ADMIN_EMAILS || DEFAULT_ADMIN_EMAIL) + (process.env.ADMIN_UIDS ? ' + UIDs configurados' : '') + '.');
 
-  // reinício sozinho (só se o usuário optou por isso e o servidor tem SERVER_MASTER_KEY)
-  const k = await vault.loadRearm(masterKey);
-  if (k && vault.paired()) {
-    try { const { pk } = await vault.open(k); await runner.start(pk, vault.loadConfig() || {}); log('Bot religado automaticamente após reinício.'); }
-    catch (e) { log('Falha ao religar sozinho: ' + e.message); }
-  } else if (vault.paired()) log('Carteira pareada, bot TRANCADO: aguardando a chave K (abra o site e a página reenvia).');
+  await users.rearmAll(masterKey); // só quem optou por "reiniciar sozinho"
 
-  const bye = async (s) => { log(s + ': parando o bot...'); try { await runner.stop(); } catch {} process.exit(0); };
+  const bye = async (s) => { log(s + ': parando o bot...'); await users.stopAll(); process.exit(0); };
   process.on('SIGINT', () => bye('SIGINT')); process.on('SIGTERM', () => bye('SIGTERM'));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(e); process.exit(1); });

@@ -1,0 +1,1 @@
+import{I as e,s as n}from"./index-CKZMO-q9.js";import{t}from"./edu-chat-C1oyivqh.js";var r=e(),i=()=>r.jsx(t,{module:n});export{i as component};

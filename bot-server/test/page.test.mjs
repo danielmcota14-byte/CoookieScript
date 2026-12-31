@@ -26,7 +26,7 @@ function carregar({ headless, manualHg }) {
       w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder; // jsdom não traz; navegadores reais têm
       try { Object.defineProperty(w, 'crypto', { value: webcrypto, configurable: true }); } catch (e) {}
       // Perfil do manual guardado (ex.: 35%): a página o lê no boot; o
-      // automático tem de IGNORÁ-LO e travar a estratégia "Como foi testado".
+      // automático tem de IGNORÁ-LO e travar a estratégia "100%".
       if (manualHg) { try { w.localStorage.setItem('octo_hg_v3', JSON.stringify(manualHg)); } catch (e) {} }
       w.eval(ethersUmd);
       const real = w.ethers;
@@ -99,16 +99,16 @@ await t('separação do manual (a): headless com tradePairSelect=AAPL_USDC conti
   assert.deepEqual(rec.errs, [], 'sem erros de JS');
 });
 
-await t('separação do manual (b): estratégia do automático é "Como foi testado" mesmo com perfil manual em 35%', async () => {
+await t('separação do manual (b): estratégia do automático é "100%" mesmo com perfil manual em 35%', async () => {
   const { w } = carregar({ headless: true, manualHg: { barra: 35, modo: 'tendencia', filtro: 'votacao', filtroN: 3, stopVivo: false, trader: 'holograma', auto: false } });
   await esp(300);
-  assert.equal(w.eval('window.__OCTO_ENG.barra'), 35, 'antes de ligar, o motor está com o perfil manual');
-  assert.equal(w.eval('window.__OCTO_ENG.filtro'), 'votacao');
+  assert.equal(w.eval('window.__OCTO_ENG.barra'), 100, 'antes de ligar, o motor está com o perfil manual');
+  assert.equal(w.eval('window.__OCTO_ENG.filtro'), 'off');
   await w.OCTO247.headless(wallet.privateKey, { fields: { networkSelect: 'ethereum' }, fee: false });
   const ENG = w.eval('window.__OCTO_ENG');
   assert.equal(ENG.barra, 100); assert.equal(ENG.modo, 'tendencia'); assert.equal(ENG.filtro, 'off'); assert.equal(ENG.filtroN, 3);
   assert.equal(ENG.stopVivo, true); assert.equal(ENG.auto, false); assert.equal(ENG.trader, 'holograma');
-  assert.equal(ENG.janela, 30, 'janela 30 velas de 8h');
+  assert.equal(ENG.janela, 30, 'janela em velas de 8h');
   assert.ok(Math.abs(ENG.lim - 0.035) < 1e-9, 'limiar 3.5% (veio ' + ENG.lim + ')');
   assert.ok(Math.abs(ENG.stopPct - 0.08) < 1e-9, 'stop móvel 8% (veio ' + ENG.stopPct + ')');
   const guardada = JSON.parse(w.localStorage.getItem('octo_247_estrategia'));
@@ -130,38 +130,9 @@ await t('separação do manual (c): sem carteira Cryptex, o ATIVAR 24/7 é bloqu
   assert.match($('o247Status').textContent, /Cryptex/, 'mensagem "crie a carteira no Cryptex primeiro"');
 });
 
-await t('taxa automática: sem autorização NÃO envia; com autorização envia só ao destinatário configurado', async () => {
-  for (const fee of [false, true]) {
-    const { w } = carregar({ headless: true });
-    await esp(200);
-    await w.OCTO247.headless(wallet.privateKey, { fields: { networkSelect: 'ethereum', tradePairSelect: 'ETH_USDT' }, fee });
-    const sent = []; w.eval('state.balance = 1');
-    w.state = undefined; // (state é const do script; trocamos o método no signer)
-    const st = w.eval('state'); st.wallet.sendTransaction = async (tx) => { sent.push(tx); return { hash: '0xfee', wait: async () => ({}) }; };
-    const res = await w.chargeServiceFee(5);
-    if (!fee) { assert.equal(res, 'skipped'); assert.equal(sent.length, 0); }
-    else { assert.equal(res, 'paid'); assert.equal(sent.length, 1); assert.equal(sent[0].to, w.eval('SERVICE_FEE_RECIPIENT')); }
-    w.OCTO247.stop();
-  }
-});
-
-await t('taxa vai para a carteira definida no adm (e só aceita endereço válido)', async () => {
-  const { w } = carregar({ headless: true }); await esp(200);
-  const nova = '0x' + 'cd'.repeat(20);
-  assert.equal(w.setFeeRecipient('0x123'), false); assert.equal(w.setFeeRecipient('<script>'), false);
-  await w.OCTO247.headless(wallet.privateKey, { fields: { networkSelect: 'ethereum', tradePairSelect: 'ETH_USDT' }, fee: true, feeRecipient: nova });
-  assert.equal(w.eval('SERVICE_FEE_RECIPIENT'), nova);
-  const sent = []; w.eval('state.balance = 1'); w.eval('state').wallet.sendTransaction = async (tx) => { sent.push(tx); return { hash: '0xfee', wait: async () => ({}) }; };
-  assert.equal(await w.chargeServiceFee(5), 'paid'); assert.equal(sent[0].to, nova); w.OCTO247.stop();
-});
-
-await t('padrão da taxa: sem o admin definir nada, a taxa vai para a carteira configurada no código', async () => {
-  const { w } = carregar({ headless: true }); await esp(200);
-  const NOVA = '0xa2C5379027266BF2AC2cd1324A47F0E6Ad59D0De';
-  assert.equal(w.eval('SERVICE_FEE_RECIPIENT'), NOVA);
-  await w.OCTO247.headless(wallet.privateKey, { fields: { networkSelect: 'ethereum', tradePairSelect: 'ETH_USDT' }, fee: true });
-  const sent = []; w.eval('state.balance = 1'); w.eval('state').wallet.sendTransaction = async (tx) => { sent.push(tx); return { hash: '0xfee', wait: async () => ({}) }; };
-  assert.equal(await w.chargeServiceFee(5), 'paid'); assert.equal(sent[0].to, NOVA); w.OCTO247.stop();
+await t('taxa de serviço removida: não existe cobrança, destino nem percentual na página', async () => {
+  const html = fs.readFileSync(new URL('../../public/octocookie-app/octocookie.html', import.meta.url), 'utf8');
+  for (const nome of ['chargeServiceFee', 'SERVICE_FEE', 'feeConsentOverlay', 'setFeeRecipient']) assert.ok(!html.includes(nome), nome);
 });
 
 await t('MetaMask não é chamada com o executor ligado', async () => {

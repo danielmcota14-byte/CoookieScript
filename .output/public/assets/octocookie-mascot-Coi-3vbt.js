@@ -1,0 +1,1 @@
+var e=`/assets/octocookie-mascot-D6JIE0Rx.png`;export{e as t};

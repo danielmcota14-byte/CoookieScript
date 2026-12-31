@@ -30,6 +30,7 @@ export class Runner {
       } catch { res.writeHead(400); res.end(); }
     });
     await new Promise((r) => this.srv.listen(this.appPort, '127.0.0.1', r));
+    this.appPort = this.srv.address().port; // appPort 0 = porta livre (um executor por usuário)
   }
 
   allowedHosts() {
@@ -94,7 +95,7 @@ export class Runner {
     const r = await page.evaluate(([k, o]) => OCTO247.headless(k, o), [this.pk, { fields: this.cfg.fields || {}, fee: !!this.cfg.fee, rpc: this.rpc, feeRecipient: this.feeSource() }]);
     this.log(`Executor ativo: ${r.address} | rodando: ${r.running} | taxa automática: ${this.cfg.fee ? 'sim' : 'não'}`);
 
-    let lastPrice = null, lastChange = Date.now(), lastBeat = 0, fails = 0, feeAtual = this.feeSource();
+    const inicio = Date.now(); let lastBeat = 0, fails = 0, feeAtual = this.feeSource();
     while (!this.stopping && id === this.loopId) {
       await new Promise((r2) => setTimeout(r2, this.pollMs));
       if (this.stopping || id !== this.loopId) break;
@@ -105,8 +106,8 @@ export class Runner {
       const novoDestino = this.feeSource(); // o admin trocou a carteira de recebimento: a página passa a usar a nova
       if (novoDestino && novoDestino !== feeAtual) { try { await page.evaluate((a) => window.setFeeRecipient && window.setFeeRecipient(a), novoDestino); feeAtual = novoDestino; this.log('Destino da taxa atualizado: ' + novoDestino); } catch {} }
       if (!h.active) throw new Error('executor desativou sozinho');
-      if (h.price !== lastPrice) { lastPrice = h.price; lastChange = Date.now(); }
-      if (h.running && Date.now() - lastChange > 10 * 60 * 1000) throw new Error('preço parado há 10 min (feed travado)');
+      // Feed travado = nenhuma leitura nova há 10 min. Preço igual não conta: o preço on-chain só muda quando há negociação na pool.
+      if (h.running && Date.now() - (h.priceTs || inicio) > 10 * 60 * 1000) throw new Error('sem leitura de preço há 10 min (feed travado)');
       if (Date.now() - lastBeat > 10 * 60 * 1000) { lastBeat = Date.now(); this.log(`♥ preço=${h.price} saldo=${Number(h.balance).toFixed(5)} ordens=${h.trades} pnl_dia=${Number(h.pnlDia).toFixed(2)}% rodando=${h.running}`); }
     }
   }

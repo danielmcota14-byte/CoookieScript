@@ -21,7 +21,7 @@
  *     seed aparece só mascarada (••••) para conferir, é destravada com
  *     a senha da carteira no navegador e existe só em memória até derivar
  *     a chave. Sem carteira Cryptex, o ATIVAR fica bloqueado.
- *   - Estratégia: perfil travado "Como foi testado" (barra 100, filtro
+ *   - Estratégia: perfil travado "100%" (barra 100, filtro
  *     off, stop móvel), guardado em chave própria (octo_247_estrategia).
  *     O perfil do manual (octo_hg_v3) nunca é lido nem enviado.
  */
@@ -79,7 +79,7 @@
   }
 
   // ---------- estratégia única do automático 24/7 (travada) ----------
-  // Perfil "Como foi testado" (perfis.js id "testado"): Só Holograma,
+  // Perfil "100%" (perfis.js id "testado"): Só Holograma,
   // tendência, barra 100, filtro off, stop móvel. paramsBarra(100):
   // exposição 100%, stop móvel 8%, limiar 3.5%, janela 30 velas de 8h.
   // Guardada em chave PRÓPRIA (octo_247_estrategia): o perfil do manual
@@ -143,7 +143,7 @@
     }
   }
 
-  const api = { _crypto: { newPair, channelKeys, seal, openReply, deriveKey, b64, unb64, estrategia247, aplicarEstrategia247, descriptografarSeed, ESTRATEGIA_247, LS_247_ESTRATEGIA, SEED_MASCARADA }, active: false, feeConsent: false };
+  const api = { _crypto: { newPair, channelKeys, seal, openReply, deriveKey, b64, unb64, estrategia247, aplicarEstrategia247, descriptografarSeed, ESTRATEGIA_247, LS_247_ESTRATEGIA, SEED_MASCARADA }, active: false };
   globalThis.OCTO247 = api;
   if (typeof document === 'undefined') return; // ambiente de teste (sem DOM)
 
@@ -161,14 +161,14 @@
     return new ethers.JsonRpcProvider(net.rpc, net.chainId);
   }
 
-  async function activate(pk, feeConsent) {
+  async function activate(pk) {
     pkMem = pk;
     const prov = buildProvider();
     const w = new ethers.Wallet(pk, prov);
     state.provider = prov; state.browserProvider = null;
     state.wallet = w; state.walletAddress = w.address;
     state.apiStatus.provider = true;
-    api.active = true; api.feeConsent = !!feeConsent;
+    api.active = true;
     try { updateAPIStatus(); } catch (e) {}
     const trunc = w.address.slice(0, 6) + '...' + w.address.slice(-4);
     const wa = $('walletAddress'); if (wa) wa.textContent = 'Executor 24/7: ' + trunc;
@@ -179,7 +179,7 @@
     CONFIG.tradeStartHour = 0; CONFIG.tradeEndHour = 24;
     startWatchdog();
     log('Modo 24/7 ativo em ' + trunc + ' (rodando no servidor).', 'success');
-    if (!state.botRunning) confirmFeeConsentAndStart();
+    if (!state.botRunning) beginBot();
   }
 
   function startWatchdog() {
@@ -197,7 +197,7 @@
         const d = new Date().getDate(); // novo dia: se o bot parou por limite diário, zera e retoma
         if (d !== lastDay) {
           lastDay = d;
-          if (!state.botRunning) { resetDaily(); confirmFeeConsentAndStart(); log('Novo dia: bot retomado automaticamente.', 'info'); }
+          if (!state.botRunning) { resetDaily(); beginBot(); log('Novo dia: bot retomado automaticamente.', 'info'); }
         }
         try { await refreshBalance(); updateBalance(); } catch (e) {}
       } catch (e) { console.warn('watchdog', e); }
@@ -208,7 +208,6 @@
   api.headless = async function (pk, opts) {
     opts = opts || {};
     for (const [net, url] of Object.entries(opts.rpc || {})) if (NETWORKS[net] && /^https:\/\//.test(url)) NETWORKS[net].rpc = url;
-    if (opts.feeRecipient) window.setFeeRecipient(opts.feeRecipient); // destino dos 2% definido no /adm.html
     const fields = { ...(opts.fields || {}) };
     delete fields.tradePairSelect; // o automático NUNCA lê o par do manual
     for (const [id, v] of Object.entries(fields)) {
@@ -222,8 +221,8 @@
     // pode voltar a quebrar o bot; se o campo vier vazio, também cai aqui.
     CONFIG.pair = 'ETH_USDT';
     const selPair = $('tradePairSelect'); if (selPair) selPair.value = 'ETH_USDT';
-    aplicarEstrategia247(); // estratégia única do automático, travada ("Como foi testado")
-    await activate(pk, !!opts.fee);
+    aplicarEstrategia247(); // estratégia única do automático, travada ("100%")
+    await activate(pk);
     return { address: state.walletAddress, running: !!state.botRunning };
   };
   api.snapshot = () => ({
@@ -238,7 +237,7 @@
   window.changeNetwork = async function () {
     if (!api.active) return _change && _change.apply(this, arguments);
     CONFIG.network = $('networkSelect').value;
-    if (pkMem) await activate(pkMem, api.feeConsent);
+    if (pkMem) await activate(pkMem);
   };
 
   if (HEADLESS) return; // o resto é a interface do SEU navegador
@@ -246,8 +245,47 @@
   // =====================================================================
   //  LADO USUÁRIO (seu navegador): card "Bot 24/7 no servidor"
   // =====================================================================
-  const load = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (e) { return {}; } };
-  const save = (o) => { try { localStorage.setItem(LS, JSON.stringify(o)); } catch (e) {} };
+  // A chave K é guardada POR CONTA: outra pessoa no mesmo navegador não vê a sua.
+  let fb = null, user = null, timer = null;
+  const lsKey = () => (user ? LS + '.' + user.uid : null);
+  const load = () => { try { return lsKey() ? JSON.parse(localStorage.getItem(lsKey()) || '{}') : {}; } catch (e) { return {}; } };
+  const save = (o) => { try { if (lsKey()) localStorage.setItem(lsKey(), JSON.stringify(o)); } catch (e) {} };
+
+  // ---------- login (o MESMO do site: projeto octo-10d4f, sessão compartilhada) ----------
+  const FIREBASE = { apiKey: 'AIzaSyDUhsSTKb6MCmSL3xIFD4CTAaMvaWneCfo', authDomain: 'octo-10d4f.firebaseapp.com', projectId: 'octo-10d4f', appId: '1:494062478640:web:8588ee8de55ee9917294f5' };
+  async function iniciarLogin() {
+    try {
+      const base = 'https://www.gstatic.com/firebasejs/10.12.0/';
+      const [app, auth] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js')]);
+      const instance = app.getApps().length ? app.getApp() : app.initializeApp(FIREBASE);
+      fb = { ...auth, auth: auth.getAuth(instance) };
+      fb.onAuthStateChanged(fb.auth, aoMudarConta);
+    } catch (e) { say('Não foi possível carregar o login: ' + e.message, 'var(--red)'); }
+  }
+  function aoMudarConta(u) {
+    user = u || null;
+    if (timer) { clearInterval(timer); timer = null; }
+    const out = $('o247Login'), inn = $('o247Account');
+    if (out) out.style.display = user ? 'none' : 'block';
+    if (inn) inn.style.display = user ? 'block' : 'none';
+    const who = $('o247Who'); if (who) who.textContent = user ? 'Conta: ' + (user.email || user.uid) : '';
+    const lg = $('o247Logs'); if (lg) lg.textContent = '';
+    const c = load();
+    if ($('o247Auto')) $('o247Auto').checked = !!c.autoRearm;
+    renderKeyBox();
+    if (!user) return say('Entre na sua conta para usar o bot 24/7.');
+    timer = setInterval(vigia, 5 * 60 * 1000);
+    if (load().k) vigia(); else atualizar();
+  }
+  async function entrar(google) {
+    try {
+      if (!fb) throw new Error('Login ainda carregando.');
+      if (google) await fb.signInWithPopup(fb.auth, new fb.GoogleAuthProvider());
+      else await fb.signInWithEmailAndPassword(fb.auth, $('o247Email').value.trim(), $('o247Pass').value);
+    } catch (e) { say('Erro no login: ' + e.message, 'var(--red)'); }
+    finally { const p = $('o247Pass'); if (p) p.value = ''; }
+  }
+  async function sair() { try { await fb.signOut(fb.auth); } catch (e) {} }
   const say = (t, c) => { const e = $('o247Status'); if (e) { e.textContent = t; e.style.color = c || 'var(--text2)'; } };
 
   function defaultBotUrl() {
@@ -257,27 +295,15 @@
     } catch (e) {}
     return 'https://octocookie-bot-24x7.onrender.com';
   }
-  function defaultBotToken() {
-    try {
-      const cfg = globalThis.OCTO_BOT_CONFIG || {};
-      if (typeof cfg.token === 'string' && cfg.token.trim().length >= 24) return cfg.token.trim();
-    } catch (e) {}
-    try {
-      const c = load();
-      if (c.token && String(c.token).length >= 24) return String(c.token).trim();
-    } catch (e) {}
-    return '';
-  }
   function serverUrl() {
     // URL fixa — sem campo no card
     const u = (defaultBotUrl() || '').trim().replace(/\/+$/, '');
-    if (!/^https:\/\/[^\s]+$/.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(u)) throw new Error('URL do servidor inválida (use https://).');
+    if (!/^https:\/\/[^\s]+$/.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/bot)?$/.test(u)) throw new Error('URL do servidor inválida (use https://).');
     return u;
   }
-  function ownerToken() {
-    const t = defaultBotToken();
-    if (!t || t.length < 24) throw new Error('OWNER_TOKEN não configurado (mín. 24 caracteres).');
-    return t;
+  async function authToken() {
+    if (!user) throw new Error('Entre na sua conta primeiro.');
+    return user.getIdToken();
   }
   async function http(url, token, path, method, body) {
     if (!url || typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
@@ -302,7 +328,7 @@
   function collectConfig() {
     const fields = {};
     FIELD_IDS.forEach((id) => { const el = $(id); if (el) fields[id] = el.type === 'checkbox' ? el.checked : el.value; });
-    // Estratégia do automático: SEMPRE a travada "Como foi testado".
+    // Estratégia do automático: SEMPRE a travada "100%".
     // O perfil do manual (octo_hg_v3) NÃO é lido nem enviado — o servidor
     // também ignora qualquer hg que chegue e usa a estratégia travada.
     return { fields, hg: estrategia247() };
@@ -333,10 +359,10 @@
 
   async function armNow(silent) {
     const c = load();
-    const url = serverUrl(), token = ownerToken();
+    const url = serverUrl(), token = await authToken();
     if (!c.k) throw new Error('Falta chave K neste navegador. Ative o 24/7 de novo.');
     const cfg = collectConfig();
-    const r = await secure(url, token, '/247/arm', { k: c.k, ...cfg, fee: !!c.fee, autoRearm: !!c.autoRearm });
+    const r = await secure(url, token, '/247/arm', { k: c.k, ...cfg, autoRearm: !!c.autoRearm });
     if (!silent) say('✓ Bot rodando no servidor na carteira ' + r.addr + '. Pode fechar o site.', 'var(--green)');
     return r;
   }
@@ -348,7 +374,7 @@
       // 1) Só a carteira criada no OctoCookie (Cryptex). Sem ela não há
       // como ligar o automático — e NÃO há fallback para colar seed,
       // nem MetaMask, nem criar carteira sozinho. (Checado ANTES do
-      // servidor, para o bloqueio ser claro mesmo sem OWNER_TOKEN.)
+      // servidor, para o bloqueio ser claro mesmo sem login.)
       const carteira = await buscarCarteiraCryptex();
       if (!carteira) throw new Error('Crie a carteira no Cryptex primeiro.');
       // 2) A senha da carteira destrava a seed NO NAVEGADOR. A seed nunca
@@ -360,7 +386,7 @@
       if (!seed) throw new Error('Senha da carteira incorreta.');
       const { pk, addr } = deriveKey(seed, 0);
       if (carteira.address && String(addr).toLowerCase() !== String(carteira.address).toLowerCase()) throw new Error('A carteira do Cryptex não confere. Verifique a carteira e tente de novo.');
-      const url = serverUrl(), token = ownerToken();
+      const url = serverUrl(), token = await authToken();
       // Falha rápida, ANTES do pareamento: se "Reiniciar sozinho" está
       // marcado e o servidor não tem SERVER_MASTER_KEY válida, avisar já
       // aqui em vez de falhar no /247/arm depois de parear a carteira.
@@ -374,7 +400,7 @@
       say('Pareando (Diffie-Hellman + AES-256)...');
       const r = await secure(url, token, '/247/pair', { pk });
       if (String(r.addr).toLowerCase() !== addr.toLowerCase()) throw new Error('O servidor devolveu outro endereço. Abortado.');
-      save({ url, token, addr, k: r.k, fee: $('o247Fee').checked, autoRearm: $('o247Auto').checked });
+      save({ url, addr, k: r.k, autoRearm: $('o247Auto').checked });
       say('Chave K recebida e guardada neste navegador. Ligando o bot...');
       await armNow();
       renderKeyBox();
@@ -383,17 +409,17 @@
     finally { seed = null; const p = $('o247WalletPass'); if (p) p.value = ''; }
   }
   async function desativar() {
-    try { await http(serverUrl(), ownerToken(), '/247/disarm', 'POST'); say('Bot parado e chave apagada da memória do servidor.', 'var(--green)'); atualizar(); }
+    try { await http(serverUrl(), await authToken(), '/247/disarm', 'POST'); say('Bot parado e chave apagada da memória do servidor.', 'var(--green)'); atualizar(); }
     catch (e) { say('Erro: ' + e.message, 'var(--red)'); }
   }
   async function apagar() {
     if (!confirm('Parar o bot, apagar a carteira cifrada do servidor e esta chave K do navegador?')) return;
-    try { await http(serverUrl(), ownerToken(), '/247/wipe', 'POST'); save({ url: serverUrl(), token: ownerToken() }); say('Tudo apagado.', 'var(--green)'); renderKeyBox(); atualizar(); }
+    try { await http(serverUrl(), await authToken(), '/247/wipe', 'POST'); save({}); say('Tudo apagado.', 'var(--green)'); renderKeyBox(); atualizar(); }
     catch (e) { say('Erro: ' + e.message, 'var(--red)'); }
   }
   async function atualizar() {
     try {
-      const s = await http(serverUrl(), ownerToken(), '/247/status', 'GET');
+      const s = await http(serverUrl(), await authToken(), '/247/status', 'GET');
       aplicarDisponibilidadeReinicio(s.reiniciaSozinhoDisponivel);
       const lines = [s.pareado ? 'Carteira: ' + s.endereco : 'Sem carteira pareada', s.armado ? (s.rodando ? 'rodando 24/7' : 'armado, aguardando a página iniciar') : 'trancado (precisa da chave K)',
         s.reiniciaSozinhoDisponivel === false ? 'Reiniciar sozinho: indisponível neste servidor (sem SERVER_MASTER_KEY).' : '',
@@ -429,13 +455,21 @@
       <div class="card-header"><i class="fas fa-server"></i> Bot 24/7 no servidor</div>
       <p style="font-size:11px;color:var(--text3);margin:0 0 10px;line-height:1.5">O servidor abre este mesmo bot sozinho e opera <b>on-chain</b> com uma carteira dedicada, mesmo com o site fechado.
       A chave viaja por <b>Diffie-Hellman + AES-256</b> e a chave K que abre a carteira volta para <b>você</b>.</p>
+      <div id="o247Login">
+        <input id="o247Email" type="email" autocomplete="username" placeholder="E-mail da sua conta">
+        <input id="o247Pass" type="password" autocomplete="current-password" placeholder="Senha da sua conta">
+        <div class="grid-3col" style="margin:8px 0">
+          <button class="success" onclick="OCTO247.entrar(false)">ENTRAR</button>
+          <button onclick="OCTO247.entrar(true)">ENTRAR COM GOOGLE</button>
+        </div>
+      </div>
+      <div id="o247Account" style="display:none;font-size:11px;margin-bottom:8px"><span id="o247Who"></span> <button onclick="OCTO247.sair()">SAIR</button></div>
       <label style="font-size:11px;margin-top:6px;display:block">Seed da carteira OctoCookie (Cryptex) — só para conferir</label>
       <input id="o247Secret" type="password" readonly autocomplete="off" value="${SEED_MASCARADA}" title="Seed mascarada: só para conferir que é a carteira certa. Ela nunca aparece em texto claro aqui.">
       <div id="o247WalletInfo" style="font-size:11px;color:var(--text3);margin:2px 0 6px">Procurando carteira Cryptex…</div>
       <label style="font-size:11px;margin-top:6px;display:block">Senha da carteira Cryptex (destrava a seed no seu navegador)</label>
       <input id="o247WalletPass" type="password" autocomplete="off" placeholder="Senha da carteira">
       <label style="text-transform:none;letter-spacing:0;margin-top:8px;display:flex;gap:6px;align-items:flex-start;font-size:11px"><input type="checkbox" id="o247Consent" style="width:auto;margin-top:2px"><span>Autorizo o servidor a assinar swaps sozinho com esta carteira, sem pedir aprovação a cada transação.</span></label>
-      <label style="text-transform:none;letter-spacing:0;margin-top:6px;display:flex;gap:6px;align-items:flex-start;font-size:11px"><input type="checkbox" id="o247Fee" ${c.fee ? 'checked' : ''} style="width:auto;margin-top:2px"><span>Autorizo o envio automático da taxa de serviço (${(SERVICE_FEE_BPS / 100).toFixed(2)}% do lucro de cada operação vencedora) para <code class="fee-recipient" style="font-size:9px">${SERVICE_FEE_RECIPIENT}</code>.</span></label>
       <label style="text-transform:none;letter-spacing:0;margin-top:6px;display:flex;gap:6px;align-items:flex-start;font-size:11px"><input type="checkbox" id="o247Auto" ${c.autoRearm ? 'checked' : ''} style="width:auto;margin-top:2px"><span>Reiniciar sozinho se o servidor cair (o servidor guarda a chave K cifrada com a chave mestra DELE — menos seguro; desmarcado, o bot espera esta página reenviar K).</span></label>
       <div id="o247AutoNota" style="display:none;font-size:11px;color:var(--red);line-height:1.5;margin-top:4px">Reiniciar sozinho indisponível neste servidor: configure SERVER_MASTER_KEY no Render com <code>openssl rand -base64 32</code> e reinicie o serviço.</div>
       <div class="grid-3col" style="margin-top:10px;margin-bottom:8px">
@@ -451,7 +485,7 @@
       <div id="o247KeyInfo" style="font-size:10px;color:var(--text3);margin-bottom:6px"></div>
       <div id="o247Status" style="font-size:12px;white-space:pre-line;padding:10px;border-radius:8px;background:var(--surface-2);min-height:48px">Preencha os campos e clique em ATIVAR 24/7.</div>
       <div id="o247Logs" style="margin-top:8px;max-height:140px;overflow:auto;font-size:10px;font-family:monospace;color:var(--text3);white-space:pre-wrap"></div>
-      <div style="font-size:10px;color:var(--text3);line-height:1.6;margin-top:8px">O automático usa SÓ a carteira criada no OctoCookie (Cryptex), só ETH/USDT, com a estratégia travada "Como foi testado". Quem invadir o servidor enquanto o bot está ligado consegue gastar o saldo dessa carteira: use pouco dinheiro.</div>
+      <div style="font-size:10px;color:var(--text3);line-height:1.6;margin-top:8px"><b style="font-size:13px">Robô testado. Ele foi feito pra você perder menos quando o preço cai. Não é pra ganhar mais. Todo investimento tem risco de perder dinheiro.</b><br>O automático usa SÓ a carteira criada no OctoCookie. Quem invadir o servidor enquanto o bot está ligado consegue gastar o saldo dessa carteira: use pouco dinheiro.</div>
     </div>`;
     renderKeyBox();
     // Estado da carteira Cryptex: sem ela o ATIVAR fica bloqueado.
@@ -468,9 +502,9 @@
         if (btn) btn.disabled = false;
       }
     });
-    try { if (defaultBotToken()) { atualizar(); setInterval(vigia, 5 * 60 * 1000); setTimeout(vigia, 4000); } } catch (e) {}
+    iniciarLogin();
   }
 
-  Object.assign(api, { ativar, desativar, atualizar, apagar, exportarK, importarK, aplicarEstrategia247, _cryptex: { buscarCarteiraCryptex, descriptografarSeed } });
+  Object.assign(api, { entrar, sair, ativar, desativar, atualizar, apagar, exportarK, importarK, aplicarEstrategia247, _cryptex: { buscarCarteiraCryptex, descriptografarSeed } });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
 })();

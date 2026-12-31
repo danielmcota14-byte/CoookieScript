@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { ethers } from 'ethers';
 import { createApp, FEE_MSG_HEAD, DEFAULT_ADMIN_EMAIL, ESTRATEGIA_247 } from '../server.js';
 import { Vault } from '../vault.js';
+import { UserBots } from '../users.js';
 import crypto from 'node:crypto';
 import { createFirebaseVerifier } from '../firebase-auth.js';
 
@@ -29,10 +30,13 @@ class FakeRunner {
   armed() { return !!this.pk; }
 }
 const ADMIN = 'admin-token-de-teste-123456789';
-async function boot({ token = TOKEN, master = MASTER, admin = ADMIN, adsterra = 'tok-adsterra', fetchFn, fb = null } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'octo247-'));
-  const vault = new Vault(dir), runner = new FakeRunner(), logs = [];
-  const app = createApp({ vault, runner, ownerToken: token, masterKey: master, adminToken: admin, adminUids: fb?.uids || [], adminEmails: fb?.emails || [], verifyIdToken: fb ? verifier : null, adsterraToken: adsterra, fetchFn, logs });
+async function boot({ master = MASTER, admin = ADMIN, adsterra = 'tok-adsterra', fetchFn, fb = null, maxBots = 3 } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'octo247-'));
+  const global = new Vault(root), logs = [];
+  const users = new UserBots({ dataDir: root, maxBots, newRunner: () => new FakeRunner() });
+  const me = users.get('uid-user-a'), vault = me.vault, runner = me.runner, dir = vault.dir;
+  const token = idToken({ sub: 'uid-user-a', email: 'a@exemplo.com' });
+  const app = createApp({ vault: global, users, masterKey: master, adminToken: admin, adminUids: fb?.uids || [], adminEmails: fb?.emails || [], verifyIdToken: verifier, adsterraToken: adsterra, fetchFn, logs });
   const srv = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
   const url = 'http://127.0.0.1:' + srv.address().port;
   const call = async (p, method = 'POST', body, tk) => {
@@ -41,13 +45,13 @@ async function boot({ token = TOKEN, master = MASTER, admin = ADMIN, adsterra = 
     return { status: r.status, json: await r.json().catch(() => ({})) };
   };
   // pedido protegido, igual ao do navegador: hello → Diffie-Hellman → AES-256-GCM
-  const secure = async (p, payload) => {
-    const hello = (await call('/247/hello')).json;
+  const secure = async (p, payload, tk) => {
+    const hello = (await call('/247/hello', 'POST', undefined, tk)).json;
     const sealed = await C.seal(hello, payload);
-    const r = await call(p, 'POST', sealed.body);
+    const r = await call(p, 'POST', sealed.body, tk);
     return { status: r.status, json: r.json, open: () => C.openReply(sealed, r.json) };
   };
-  return { dir, vault, runner, srv, call, secure, close: () => srv.close() };
+  return { users, dir, vault, runner, srv, call, secure, close: () => srv.close() };
 }
 const wallet = ethers.Wallet.createRandom();
 
@@ -64,14 +68,30 @@ function idToken(over = {}, { kid = 'k1', alg = 'RS256', key = rsa.privateKey } 
   return data + '.' + crypto.sign('RSA-SHA256', Buffer.from(data), key).toString('base64url');
 }
 
-await t('sem token ou com token errado: 401; sem OWNER_TOKEN no servidor: 503', async () => {
+await t('/247 exige login: sem token, token falso ou conta sem e-mail são recusados', async () => {
   const s = await boot();
   assert.equal((await s.call('/247/status', 'GET', null, null)).status, 401);
-  assert.equal((await s.call('/247/status', 'GET', null, 'errado-errado-errado-errado-1')).status, 401);
+  assert.equal((await s.call('/247/status', 'GET', null, TOKEN)).status, 401);
+  assert.equal((await s.call('/247/status', 'GET', null, idToken({ sub: 'anon', email: undefined }))).status, 403);
   s.close();
-  const s2 = await boot({ token: '' });
-  assert.equal((await s2.call('/247/status', 'GET', null, 'qualquer')).status, 503);
-  s2.close();
+});
+
+await t('usuários isolados: um não vê, não abre, não para nem apaga o do outro; limite de bots vale', async () => {
+  const s = await boot({ maxBots: 1 }); const b = idToken({ sub: 'uid-user-b', email: 'b@exemplo.com' });
+  const other = ethers.Wallet.createRandom();
+  const { k } = await (await s.secure('/247/pair', { pk: wallet.privateKey })).open();
+  await s.secure('/247/arm', { k, fields: {} });
+  const st = (await s.call('/247/status', 'GET', null, b)).json;
+  assert.equal(st.pareado, false); assert.equal(st.endereco, null); assert.equal(st.armado, false);
+  await s.call('/247/disarm', 'POST', undefined, b); await s.call('/247/wipe', 'POST', undefined, b);
+  assert.equal(s.runner.pk, wallet.privateKey); assert.equal(s.vault.address(), wallet.address);
+  const kb = (await (await s.secure('/247/pair', { pk: other.privateKey }, b)).open()).k;
+  assert.equal((await s.secure('/247/arm', { k, fields: {} }, b)).status, 400, 'K de A não abre o cofre de B');
+  const cheio = await s.secure('/247/arm', { k: kb, fields: {} }, b);
+  assert.equal(cheio.status, 400); assert.match(cheio.json.erro, /limite/);
+  await s.call('/247/disarm');
+  assert.equal((await s.secure('/247/arm', { k: kb, fields: {} }, b)).status, 200);
+  s.close();
 });
 
 await t('pair: chave viaja cifrada, servidor devolve K e NÃO guarda K nem a chave em claro', async () => {
@@ -104,7 +124,7 @@ await t('arm com K certa liga o bot (campos desconhecidos são descartados); K e
   assert.deepEqual(s.runner.cfg.fields, { stakePct: '5', networkSelect: 'ethereum', tradePairSelect: 'ETH_USDT' });
   assert.deepEqual(s.runner.cfg.hg, { ...ESTRATEGIA_247 });
   assert.equal(s.runner.cfg.hg.barra, 100); assert.equal(s.runner.cfg.hg.filtro, 'off'); assert.equal(s.runner.cfg.hg.modo, 'tendencia');
-  assert.equal(s.runner.cfg.fee, true);
+  assert.equal(s.runner.cfg.fee, false, 'taxa removida: o pedido do cliente é ignorado');
   const st = (await s.call('/247/status', 'GET')).json;
   assert.equal(st.armado, true); assert.equal(st.rodando, true); assert.equal(st.endereco, wallet.address);
   s.close();
