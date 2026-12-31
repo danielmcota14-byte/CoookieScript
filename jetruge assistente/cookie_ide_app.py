@@ -106,6 +106,14 @@ CORS_PUBLIC_PREFIXES = (
 ALLOWED_ORIGINS = [o.strip().rstrip('/') for o in os.environ.get('ALLOWED_ORIGINS', '*').split(',') if o.strip()]
 
 
+# Modo seguro (padrão): só o chat fica aberto. Nada de executar, ler ou gravar arquivos.
+# Para usar a IDE completa NO SEU PC: JERTRUGE_FULL=1. Nunca em endereço público.
+SAFE = os.environ.get('JERTRUGE_FULL') != '1'
+SAFE_POST = ('/api/chat', '/api/v1/chat', '/api/providers', '/api/session/clear',
+             '/api/queue/join', '/api/queue/leave')
+SAFE_GET = ('/health', '/api/queue/status', '/api/v1', '/api/v1/status')
+
+
 class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     """HTTPServer que atende cada requisição numa thread própria. Necessário
     porque /api/execute pode rodar CookieScript que chama ler_entrada()
@@ -157,9 +165,20 @@ class CookieIDEHandler(SimpleHTTPRequestHandler):
         self.send_header('Content-Length', '0')
         self.end_headers()
 
+    def do_HEAD(self):
+        if SAFE:
+            self.send_response(403)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        return super().do_HEAD()
+
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
+        if SAFE and path not in SAFE_GET:
+            self.send_json({'error': 'Desativado neste servidor.'}, 403)
+            return
         if path == '/health':
             self.send_json({'status': 'ok'})
             return
@@ -232,6 +251,10 @@ class CookieIDEHandler(SimpleHTTPRequestHandler):
             '/api/queue/leave':    self.api_queue_leave,
             '/api/download':      self.api_download,
         }
+
+        if SAFE and path not in SAFE_POST:
+            self.send_json({'success': False, 'error': 'Desativado neste servidor.'}, 403)
+            return
 
         handler = routes.get(path)
         if handler:
@@ -716,6 +739,11 @@ class CookieIDEHandler(SimpleHTTPRequestHandler):
         _origin = (self.headers.get('Origin') or '').strip()
         if _origin and urlparse(_origin).netloc != (self.headers.get('Host') or ''):
             save_files = False
+        if SAFE:
+            save_files = False
+            files_in = []
+            if provider in ('claude_code', 'claude-code'):
+                provider = 'auto'
         # Memória ISOLADA por usuário (como ChatGPT — cada pessoa tem a sua)
         user_id = (data.get('user_id') or data.get('user') or '').strip()
         if memory_store and hasattr(memory_store, 'user_scope'):

@@ -113,9 +113,20 @@ const services = [
     cmd: process.env.PYTHON || (isWin ? "python" : "python3"),
     args: ["cookie_ide_app.py"],
     cwd: path.join(ROOT, "jetruge assistente"),
-    env: { PORT: PORTS.jertruge, PYTHONUNBUFFERED: "1", COOKIE_DATA_DIR: process.env.COOKIE_DATA_DIR || path.join(ROOT, "jetruge assistente", "data") },
+    env: { PORT: PORTS.jertruge, PYTHONUNBUFFERED: "1", PYTHONPATH: path.join(ROOT, "jetruge assistente", ".deps"), COOKIE_DATA_DIR: process.env.COOKIE_DATA_DIR || path.join(ROOT, "jetruge assistente", "data") },
   },
 ];
+
+// A Jertruge (IA em Python) sobe em modo seguro: só o chat. JERTRUGE=0 desliga.
+const JERTRUGE_LIGADA = process.env.JERTRUGE !== "0";
+if (!JERTRUGE_LIGADA) services.splice(services.findIndex((s) => s.name === "jertruge"), 1);
+// A IA não precisa (nem deve receber) os segredos do site e do bot.
+const SEGREDOS = /MASTER|OWNER|PRIVATE|SEED|MNEMONIC|FIREBASE|INFURA|RPC|TELEGRAM/i;
+const envDe = (svc) => {
+  const base = { ...process.env };
+  if (svc.name === "jertruge") for (const k of Object.keys(base)) if (SEGREDOS.test(k)) delete base[k];
+  return { ...base, ...svc.env };
+};
 
 let stopping = false;
 const children = new Map();
@@ -123,7 +134,7 @@ const children = new Map();
 function launch(svc) {
   const child = spawn(svc.cmd, svc.args, {
     cwd: svc.cwd,
-    env: { ...process.env, ...svc.env },
+    env: envDe(svc),
     stdio: ["ignore", "pipe", "pipe"],
     shell: false,
   });
@@ -278,7 +289,10 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify(stt));
   }
   if (under(url, "/bot")) return forward(req, res, PORTS.bot, "/bot");
-  if (under(url, "/jertruge")) return forward(req, res, PORTS.jertruge, "/jertruge");
+  if (under(url, "/jertruge")) {
+    if (!JERTRUGE_LIGADA) { res.writeHead(403, { "content-type": "application/json" }); return res.end('{"erro":"Jertruge desativada neste servidor."}'); }
+    return forward(req, res, PORTS.jertruge, "/jertruge");
+  }
 
   const pathOnly = url.split("?")[0];
   const accept = String(req.headers.accept || "");

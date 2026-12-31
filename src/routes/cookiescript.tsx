@@ -13,7 +13,7 @@ export const Route = createFileRoute("/cookiescript")({
   component: CookieScriptPage,
 });
 
-const DEFAULT_COOKIESCRIPT_URL = "https://cookiescript-jgvh.onrender.com";
+const DEFAULT_COOKIESCRIPT_URL = "https://coookiescript-eoa4.onrender.com";
 
 function serviceUrl(): string {
   try {

@@ -1,6 +1,6 @@
 # OctoCookie como app (sem APK)
 
-O app instalado abre direto em https://cookiescript-jgvh.onrender.com/octocookie-app/cryptex.html, em tela cheia, sem barra de endereço.
+O app instalado abre direto em https://coookiescript-eoa4.onrender.com/octocookie-app/cryptex.html, em tela cheia, sem barra de endereço.
 É um PWA: nenhum APK é gerado nem baixado.
 
 1. Faça o deploy no Render (tudo já está em `public/`: `manifest.webmanifest`, `sw.js`, `icons/`).
