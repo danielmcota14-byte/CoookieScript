@@ -413,6 +413,39 @@ const NETWORKS = {
   arbitrum:{ name:"Arbitrum",  chainId:42161, symbol:"ETH",  rpc:"https://arb1.arbitrum.io/rpc",                                      dex:"Mercado de Ações", router:"0xE592427A0AEce92De3Edee1F18E0157C05861564", explorer:"https://arbiscan.io" }
 };
 
+// Provider RPC compartilhado + proteção contra rajadas/429 da Infura.
+const traderProviderCache = Object.create(null);
+const traderBalanceCache = new Map();
+const traderBalanceInflight = new Map();
+const RPC_RETRY_DELAYS = [1500, 3000, 6000, 12000];
+const RPC_BALANCE_TTL_MS = 8000;
+function getTraderProvider(chain = CONFIG.network) {
+  if (!traderProviderCache[chain]) {
+    const net = NETWORKS[chain];
+    traderProviderCache[chain] = new ethers.JsonRpcProvider(net.rpc, net.chainId, {
+      batchMaxCount: 1, staticNetwork: true
+    });
+  }
+  return traderProviderCache[chain];
+}
+function isRpcRateLimitError(error) {
+  let details = '';
+  try { details = JSON.stringify(error); } catch (_) {}
+  const message = [error?.message, error?.shortMessage, error?.code, details].join(' ');
+  return /-32005|too many requests|rate.?limit|\b429\b/i.test(message);
+}
+async function withTraderRpcRetry(operation, label) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await operation(); }
+    catch (error) {
+      if (!isRpcRateLimitError(error) || attempt >= RPC_RETRY_DELAYS.length) throw error;
+      const delay = RPC_RETRY_DELAYS[attempt];
+      addLog(`[RPC] ${label}: Infura limitou as chamadas; aguardando ${Math.round(delay/1000)}s.`, 'warn');
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+}
+
 
 // Catálogo completo xStocks (API) — carregado de xstocks-tokens.json
 // Fonte: https://api.xstocks.fi/api/v2/public/assets
@@ -617,6 +650,7 @@ let state = {
   wallet: null,
   walletAddress: null,
   balance: 0,
+  balanceReadOk: false,
   apiStatus: { provider: false, coingecko: false, dex: false },
   charts: { profit: null, price: null },
   consecutiveLosses: 0,
@@ -738,7 +772,7 @@ async function connectWallet() {
       throw new Error('O endereço derivado não corresponde à carteira Cryptex. Operação bloqueada.');
     }
     const net = NETWORKS[CONFIG.network];
-    const provider = new ethers.JsonRpcProvider(net.rpc, net.chainId);
+    const provider = getTraderProvider(CONFIG.network);
     state.provider = provider;
     state.browserProvider = null;
     state.wallet = derived.connect(provider);
@@ -772,7 +806,7 @@ async function changeNetwork() {
   if (state.walletAddress) {
     try {
       const net = NETWORKS[CONFIG.network];
-      const provider = new ethers.JsonRpcProvider(net.rpc, net.chainId);
+      const provider = getTraderProvider(CONFIG.network);
       const current = state.wallet;
       state.provider = provider;
       state.wallet = new ethers.Wallet(current.privateKey, provider);
@@ -841,17 +875,48 @@ function changePair() {
   try { HG.reset(); } catch(e) {}
 }
 
-async function refreshBalance() {
-  if(!state.wallet) return;
+async function refreshBalance(force = false) {
+  if (!state.wallet || !state.walletAddress || !state.provider) {
+    state.balanceReadOk = false;
+    return false;
+  }
+  const address = state.walletAddress.toLowerCase();
+  const cached = traderBalanceCache.get(address);
+  if (!force && cached && Date.now() - cached.at < RPC_BALANCE_TTL_MS) {
+    state.balance = cached.value;
+    state.balanceReadOk = true;
+    document.getElementById('balanceDisplay').textContent = state.balance.toFixed(6);
+    document.getElementById('balanceToken').textContent = NETWORKS[CONFIG.network].symbol;
+    return true;
+  }
+  if (traderBalanceInflight.has(address)) {
+    try {
+      const value = await traderBalanceInflight.get(address);
+      state.balance = value; state.balanceReadOk = true;
+      return true;
+    } catch (_) { state.balanceReadOk = false; return false; }
+  }
+  const request = withTraderRpcRetry(
+    () => state.provider.getBalance(state.walletAddress),
+    'consulta do saldo da carteira'
+  ).then(raw => {
+    const value = Number(ethers.formatEther(raw));
+    traderBalanceCache.set(address, { value, at: Date.now() });
+    return value;
+  }).finally(() => traderBalanceInflight.delete(address));
+  traderBalanceInflight.set(address, request);
   try {
-    const bal = await state.provider.getBalance(state.walletAddress);
-    state.balance = parseFloat(ethers.formatEther(bal));
+    state.balance = await request;
+    state.balanceReadOk = true;
     const netSymbol = NETWORKS[CONFIG.network].symbol;
     document.getElementById('balanceDisplay').textContent = state.balance.toFixed(6);
     document.getElementById('balanceToken').textContent = netSymbol;
     addLog(`Saldo: ${state.balance.toFixed(6)} ${netSymbol}`, 'info');
-  } catch(e) {
-    addLog('Não foi possível ler saldo: ' + e.message, 'warn');
+    return true;
+  } catch (e) {
+    state.balanceReadOk = false;
+    addLog('Não foi possível ler saldo após novas tentativas: ' + e.message, 'warn');
+    return false;
   }
 }
 
@@ -1656,11 +1721,19 @@ async function processSwap(direction) {
     addLog('5+ perdas consecutivas — aguardando recuperação.', 'warn');
   }
 
-  if(state.wallet && state.apiStatus.provider && state.balance > 0.001) {
+  if (state.wallet && state.apiStatus.provider) {
+    if (!state.balanceReadOk) {
+      addLog('Swap bloqueado: não foi possível confirmar o saldo na blockchain. Não será iniciada simulação nem operação real.', 'error');
+      return;
+    }
+    if (state.balance <= 0.001) {
+      addLog('Saldo insuficiente — operação real bloqueada.', 'warn');
+      return;
+    }
     result = await executeSwap(direction);
   } else {
-    // Modo simulado
-    addLog('Carteira não conectada ou saldo baixo — modo SIMULAÇÃO', 'warn');
+    // Modo simulado apenas quando não existe carteira real desbloqueada.
+    addLog('Carteira não conectada — modo SIMULAÇÃO', 'warn');
     result = await simulateSwap(direction, priceAtExec);
   }
 
