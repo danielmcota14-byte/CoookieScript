@@ -102,11 +102,30 @@
     const liveFeeCache = {};
     let liveBusy = false;
 
+    // Retry somente para leituras RPC idempotentes. Nunca reaplicar automaticamente
+    // approve/swap: uma falha de resposta pode ocorrer depois do envio da transação.
+    const RPC_RETRY_DELAYS = [1000, 2000, 4000, 8000];
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    function isRpcRateLimit(error) {
+      const message = String(error?.shortMessage || error?.message || error || '');
+      return error?.code === -32005 || /too many requests|rate.?limit|bad_data/i.test(message);
+    }
+    async function withRpcRetry(operation, label = 'leitura RPC') {
+      for (let attempt = 0; ; attempt++) {
+        try { return await operation(); }
+        catch (error) {
+          if (!isRpcRateLimit(error) || attempt >= RPC_RETRY_DELAYS.length) throw error;
+          console.warn(`[RPC] ${label}: limite atingido; nova tentativa em ${RPC_RETRY_DELAYS[attempt]}ms`);
+          await sleep(RPC_RETRY_DELAYS[attempt]);
+        }
+      }
+    }
+
     async function liveQuote(quoter, addr, fee, blockTag) {
-      const r = await quoter.quoteExactInputSingle.staticCall(
+      const r = await withRpcRetry(() => quoter.quoteExactInputSingle.staticCall(
         { tokenIn: addr, tokenOut: LIVE_USDC, amountIn: ethers.parseUnits('1', 18), fee, sqrtPriceLimitX96: 0 },
         { blockTag }
-      );
+      ), 'cotação Uniswap');
       const v = parseFloat(ethers.formatUnits(r[0] ?? r.amountOut, 6));
       return v > 0 ? v : null;
     }
@@ -121,13 +140,14 @@
           window.__xstocksEth = {};
           (j.ethereum || []).forEach(t => { window.__xstocksEth[t.s] = t.a; });
         }
-        const provider = new ethers.JsonRpcProvider(NETWORKS.ethereum.rpc);
+        const provider = getProvider('ethereum');
         const quoter = new ethers.Contract(LIVE_QUOTER, LIVE_QUOTER_ABI, provider);
-        const latest = await provider.getBlockNumber();
+        const latest = await withRpcRetry(() => provider.getBlockNumber(), 'bloco mais recente');
         const past = latest - LIVE_BLOCKS_24H;
-        await Promise.all(STOCK_MARKET.map(async (st) => {
+        // Uma ação por vez: evita rajadas de dezenas de chamadas na Infura.
+        for (const st of STOCK_MARKET) {
           const addr = window.__xstocksEth[st.x];
-          if (!addr) { st.price = null; st.change = null; return; }
+          if (!addr) { st.price = null; st.change = null; continue; }
           let price = null, fee = liveFeeCache[st.x];
           const fees = fee ? [fee] : [3000, 500, 10000, 100];
           for (const f of fees) {
@@ -141,7 +161,7 @@
               if (old) st.change = (price / old - 1) * 100;
             } catch (_) { /* nó sem histórico: mostra sem variação */ }
           }
-        }));
+        }
         window.liveStocksUpdatedAt = Date.now();
         if (window.renderMarketStocks) window.renderMarketStocks();
         if (window.loadTrending && document.getElementById('trending-list')) window.loadTrending();
@@ -361,8 +381,15 @@
       });
     }
 
+    const providerCache = Object.create(null);
     function getProvider(chain = currentNetwork) {
-      return new ethers.JsonRpcProvider(NETWORKS[chain].rpc);
+      if (!providerCache[chain]) {
+        providerCache[chain] = new ethers.JsonRpcProvider(NETWORKS[chain].rpc, NETWORKS[chain].chainId, {
+          batchMaxCount: 1,
+          staticNetwork: true
+        });
+      }
+      return providerCache[chain];
     }
 
     async function createWallet(password) {
@@ -1794,7 +1821,7 @@
 
           const amountInParsed = ethers.parseUnits(amount.toString(), fromTokenObj.decimals);
 
-          const amountsOut = await router.getAmountsOut(amountInParsed, path);
+          const amountsOut = await withRpcRetry(() => router.getAmountsOut(amountInParsed, path), 'cotação do swap');
           const slippageVal = parseFloat($('swap-slippage').value || '1.0');
           const slippageBps = BigInt(Math.floor((100 - slippageVal) * 100));
           const amountOutMin = amountsOut[1] * slippageBps / 10000n;
@@ -1818,7 +1845,7 @@
               'function allowance(address owner, address spender) view returns (uint256)'
             ], signer);
 
-            const allowance = await tokenContract.allowance(walletAddress, routerAddress);
+            const allowance = await withRpcRetry(() => tokenContract.allowance(walletAddress, routerAddress), 'consulta de aprovação');
             if (allowance < amountInParsed) {
               showToast('Aprovando gasto do ativo...', 'info');
               const approveTx = await tokenContract.approve(routerAddress, ethers.MaxUint256);
