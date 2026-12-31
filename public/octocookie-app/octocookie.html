@@ -1499,8 +1499,7 @@ function updateBalance() {
 function startBot() {
   if(state.botRunning) { addLog('Bot já está rodando.', 'warn'); return; }
   if(!state.wallet) {
-    if(window.HG && HG.modo()==='holograma') addLog('Sem carteira conectada: a regra vai operar em SIMULAÇÃO (carteira virtual, preço real). Conecte a MetaMask para operar on-chain.', 'warn');
-    else { addLog('Conecte a carteira primeiro!', 'error'); return; }
+    addLog('Sem carteira conectada: os sinais do Dashboard rodam em SIMULAÇÃO.', 'warn');
   }
   beginBot();
 }
@@ -1586,6 +1585,7 @@ function updatePrice(price) {
       securityLevel: CONFIG.securityLevel, riskLevel: CONFIG.riskLevel,
       stopLoss: CONFIG.stopLoss, takeProfit: CONFIG.takeProfit, maxVolatility: CONFIG.maxVolatility,
       botRunning: state.botRunning, openContract: state.openSwap,
+      entryPrice: (() => { try { const x = JSON.parse(localStorage.getItem('octo.entrada')); return x && x.par === CONFIG.pair && x.sim === !state.wallet ? x.preco : null; } catch(e) { return null; } })(),
       consecutiveLosses: state.consecutiveLosses, symbol: CONFIG.pair,
       walletAddress: state.walletAddress,
       // campos equivalentes a /api/dashboard
@@ -1660,6 +1660,8 @@ async function processSwap(direction) {
   }
 
   if(result) {
+    // posição aberta por este bot: o Dashboard usa para decidir a venda
+    try { if(direction==='BUY') localStorage.setItem('octo.entrada', JSON.stringify({par:CONFIG.pair, preco:priceAtExec, sim:!!result.simulated})); else localStorage.removeItem('octo.entrada'); } catch(e) {}
     await refreshBalance();
     // Calcula P&L: comparar preço após vs preço ao executar
     await new Promise(r => setTimeout(r, 2000));
@@ -1721,6 +1723,15 @@ function isWithinTradingHours() {
 }
 
 function startTradingStrategy() {
+  // Manual: as ordens vêm SOMENTE do Dashboard Analisador (mensagem 'octocookie-signal').
+  if(!state.botRunning) return;
+  const f = document.getElementById('dashFrame');
+  if(!dashFrameLoaded) { f.src = 'dashboard_analisador.html'; dashFrameLoaded = true; }
+  state.strategyActive = true;
+  document.getElementById('aiDecision').textContent = 'Dashboard';
+  document.getElementById('aiReason').textContent = 'Aguardando sinal do Dashboard Analisador';
+  addLog('Ordens controladas somente pelo Dashboard Analisador.', 'info');
+  return;
   // Modo "Só Holograma": a regra do Python decide. Nos outros modos vale o SEU trader (código abaixo, igual ao original).
   if(window.HG && HG.modo()==='holograma') { if(!state.botRunning) return; HG.iniciar(); return; }
   if(!state.botRunning || state.strategyActive) return;
@@ -2012,7 +2023,8 @@ let lastDashClickTs = 0;
 const DASH_CLICK_COOLDOWN_MS = 15000; // evita clique repetido em sequência
 window.addEventListener('message', (ev) => {
   const msg = ev.data;
-  if(!msg || msg.type !== 'octocookie-signal') return;
+  if(!msg || msg.type !== 'octocookie-signal' || !state.botRunning) return;
+  if(ev.source !== document.getElementById('dashFrame').contentWindow) return;
   const now = Date.now();
   if(now - lastDashClickTs < DASH_CLICK_COOLDOWN_MS) return;
   lastDashClickTs = now;
@@ -2937,7 +2949,7 @@ window.__OCTO_K = K;
 // Perfil unico da pagina do robo: "Como foi testado" (100%).
 function travarPerfil() {
   const E = window.__OCTO_ENG; if (!E) return;
-  const fixo = { trader: 'holograma', modo: 'tendencia', filtro: 'off', filtroN: 3, stopVivo: true, auto: false };
+  const fixo = { trader: 'original', modo: 'tendencia', filtro: 'off', filtroN: 3, stopVivo: true, auto: false };
   const mudou = E.barra !== 100 || Object.keys(fixo).some(k => E[k] !== fixo[k]);
   Object.assign(E, fixo);
   if (mudou && window.__OCTO_aplicarBarra) window.__OCTO_aplicarBarra(100);

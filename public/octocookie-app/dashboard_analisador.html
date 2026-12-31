@@ -762,7 +762,12 @@ async function tick() {
       // posição dentro do próprio octocookie.html.
       const nowSec=Date.now()/1000;
       const cdOk=(nowSec-lastCmdTime)>=COOLDOWN_SEC;
-      if(result.action==='BUY'&&!openPos&&result.score>=MIN_SCORE&&cdOk&&bot&&!oc&&consec<3) {
+      const entrada=latest.entryPrice||0;
+      const ganho=entrada?((latest.currentPrice-entrada)/entrada)*100:0;
+      if(entrada&&cdOk&&bot&&!oc&&((tp&&ganho>=Math.abs(tp))||(sl&&ganho<=-Math.abs(sl)))) {
+        lastCmdTime=nowSec;
+        sendCommand('SELL', 100, ganho>0?'Alvo de lucro':'Stop loss');
+      } else if(result.action==='BUY'&&!entrada&&result.score>=MIN_SCORE&&cdOk&&bot&&!oc&&consec<3) {
         lastCmdTime=nowSec;
         sendCommand(result.action, result.score, result.signal);
       }
