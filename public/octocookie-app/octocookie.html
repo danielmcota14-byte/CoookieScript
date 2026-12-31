@@ -100,11 +100,11 @@
         <div>
           <label>Carteira (não-custodial)</label>
           <div style="font-size:11px;color:var(--text3);margin-bottom:8px;line-height:1.5">
-            A OctoCookie nunca pede nem armazena sua chave privada ou seed phrase.
-            A conexão é feita via sua própria wallet (MetaMask ou compatível) —
-            cada transação precisa da sua aprovação explícita.
+            Usa exclusivamente a carteira criada no Cryptex. Desbloqueie-a uma vez
+            nesta sessão; o Trader Bot assina automaticamente as ordens e aprovações
+            de contrato necessárias, sem abrir MetaMask ou pedir confirmação por operação.
           </div>
-          <button onclick="connectWallet()" style="width:100%"><i class="fas fa-wallet"></i> Conectar com MetaMask</button>
+          <button onclick="connectWallet()" style="width:100%"><i class="fas fa-wallet"></i> Usar carteira Cryptex</button>
           <div id="walletAddress" style="font-size:10px;color:var(--text3);margin-top:4px;word-break:break-all"></div>
         </div>
         <div>
@@ -124,7 +124,7 @@
         </div>
       </div>
       <div style="font-size:11px;color:var(--text3);padding:8px;background:var(--bg3);border-radius:var(--rh-r);margin-top:4px">
-        <i class="fas fa-shield-alt"></i> Sua chave privada nunca é enviada a nenhum servidor — fica apenas na memória do browser durante a sessão.
+        <i class="fas fa-shield-alt"></i> A chave é derivada localmente da carteira Cryptex e mantida somente em memória nesta aba. Nenhuma carteira externa é conectada.
       </div>
     </div>
 
@@ -362,11 +362,11 @@
       <p>AVISO IMPORTANTE: O uso deste bot envolve riscos significativos, incluindo perda de capital.</p>
       <p>1. <strong>Riscos de mercado:</strong> Operações com ações tokenizadas podem incorrer em slippage, taxas de rede, falhas de liquidez e volatilidade. Nunca invista mais do que pode perder.</p>
       <p>2. <strong>Responsabilidade:</strong> Você é o único responsável pelas operações executadas com sua carteira.</p>
-      <p>3. <strong>Não-custodial:</strong> No modo normal, a OctoCookie nunca solicita, recebe ou armazena sua chave privada ou seed phrase. A conexão é feita via sua própria wallet (MetaMask ou compatível); toda transação é assinada individualmente por você, na sua wallet. <strong>Exceção — Bot 24/7 no servidor (opcional):</strong> se você ativar esse modo, a chave de uma carteira dedicada ao bot é enviada ao servidor que VOCÊ configurou, cifrada por Diffie-Hellman + AES-256, e guardada cifrada com uma chave K que volta para você. Enquanto o bot roda, o servidor mantém a chave em memória e assina as transações sozinho. Use só valores que aceita perder.</p>
+      <p>3. <strong>Carteira Cryptex:</strong> O Trader Bot Manual usa exclusivamente a carteira criada no Cryptex. A senha é solicitada para desbloqueá-la no navegador; a chave derivada permanece somente em memória nesta sessão. Depois de desbloqueada, ordens e aprovações de contratos necessárias são assinadas automaticamente, sem popup de carteira externa ou confirmação individual por transação. <strong>Exceção — Bot 24/7 no servidor (opcional):</strong> esse modo separado usa o mecanismo de pareamento cifrado descrito na tela 24/7. Use somente valores que aceita perder.</p>
       <p>4. <strong>Estratégia:</strong> Por padrão o bot usa a regra do Holograma Quântico em modo tendência (preço em velas de 8h, stop móvel, potência 100%). Opcionalmente, pode usar o trader original (RSI, Bollinger, MACD e SMA), o limitador do Holograma sobre o trader original, ou o circuito quântico simulado de 8 qubits. Não prevê preços e não garante lucro; performance passada não garante resultados futuros.</p>
       <p>5. <strong>Gas:</strong> Cada swap incorre em taxas de gas. Configure adequadamente o stake % para cobrir os custos.</p>
       <p>6. <strong>Taxa de serviço:</strong> A OctoCookie não cobra taxa de serviço. Continuam existindo as taxas da rede (gas) e da corretora (DEX).</p>
-      <p>7. <strong>Consentimento:</strong> Ao usar, você aceita estes termos e assume todos os riscos. A aceitação destes termos não constitui, em nenhuma hipótese, autorização para movimentações automáticas ou ilimitadas de fundos — cada transferência exige sua aprovação específica no momento em que ocorre.</p>
+      <p>7. <strong>Execução automática:</strong> Ao iniciar o Trader Bot, você autoriza a estratégia ativa a enviar automaticamente ordens dentro dos parâmetros configurados, sem confirmação individual de cada operação. A autorização não é ilimitada: o bot deve respeitar os saldos disponíveis, os parâmetros e os limites de risco configurados. Você pode pausar ou parar o bot a qualquer momento.</p>
     </div>
     <div class="popup-footer">
       <button id="acceptTermsBtn" class="primary">Aceitar e Continuar</button>
@@ -678,105 +678,110 @@ function hidePendingSwap() {
 }
 
 // =============================================
-//  WALLET CONNECTION
+//  CARTEIRA NATIVA CRYPTEX — TRADER BOT MANUAL
+//  Lê somente cryptoWalletDB / wallets / primary, o mesmo registro
+//  criado pelo Cryptex. A chave é derivada localmente e fica em memória.
+//  Nenhum provider injetado (MetaMask) é usado.
 // =============================================
-
-// =============================================
-//  CONEXÃO NÃO-CUSTODIAL (MetaMask / injected wallet)
-//  Modo normal: a OctoCookie NUNCA solicita, recebe ou armazena chave
-//  privada / seed phrase. O signer vem da extensão da própria pessoa e
-//  cada transação (swap ou taxa) exige aprovação dela.
-//  Modo 24/7 (opcional, modo247.js): a chave de uma carteira DEDICADA vai
-//  para o servidor do próprio usuário (Diffie-Hellman + AES-256) e é
-//  guardada cifrada com uma chave K que volta para o usuário.
-// =============================================
-async function connectWallet() {
+let cryptexWalletUnlocking = false;
+function readCryptexWalletRecord() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('cryptoWalletDB', 1);
+    req.onerror = () => reject(req.error || new Error('Não foi possível abrir a carteira Cryptex.'));
+    req.onsuccess = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('wallets')) { db.close(); resolve(null); return; }
+      const tx = db.transaction('wallets', 'readonly');
+      const get = tx.objectStore('wallets').get('primary');
+      get.onsuccess = () => { const value = get.result || null; db.close(); resolve(value); };
+      get.onerror = () => { const err = get.error; db.close(); reject(err); };
+    };
+  });
+}
+function decryptCryptexMnemonic(cipherText, password) {
+  if (!window.CryptoJS) throw new Error('Módulo de criptografia indisponível. Recarregue a página.');
+  if (typeof cipherText !== 'string' || !cipherText) throw new Error('Carteira Cryptex não possui backup criptografado válido.');
   try {
-    if(window.OCTO247 && OCTO247.active) { addLog('Modo 24/7 ativo: o signer é a carteira pareada. Pare o 24/7 antes de conectar a MetaMask.', 'warn'); return; }
-    if(typeof window.ethereum === 'undefined') {
-      addLog('✗ Nenhuma wallet detectada. Instale a MetaMask (ou compatível) para continuar.', 'error');
-      updateConnectionBar('', 'Wallet não encontrada — instale a MetaMask');
+    const parts = cipherText.split(':');
+    let result;
+    if (parts.length !== 2) {
+      result = CryptoJS.AES.decrypt(cipherText, password).toString(CryptoJS.enc.Utf8);
+    } else {
+      const salt = CryptoJS.enc.Hex.parse(parts[0]);
+      const key = CryptoJS.PBKDF2(password, salt, { keySize: 256 / 32, iterations: 10000 });
+      result = CryptoJS.AES.decrypt(parts[1], key.toString()).toString(CryptoJS.enc.Utf8);
+    }
+    return result || null;
+  } catch (_) { return null; }
+}
+async function connectWallet() {
+  if (cryptexWalletUnlocking) return;
+  cryptexWalletUnlocking = true;
+  try {
+    if (window.OCTO247 && OCTO247.active) throw new Error('Pare o modo 24/7 antes de usar o Trader Bot Manual.');
+    if (state.wallet && state.walletAddress) {
+      addLog('Carteira Cryptex já desbloqueada nesta sessão.', 'info');
       return;
     }
-    const net = NETWORKS[CONFIG.network];
-
-    // Pede à extensão para trocar/adicionar a rede selecionada.
-    try {
-      await window.ethereum.request({
-        method: 'wallet_switchEthereumChain',
-        params: [{ chainId: '0x' + net.chainId.toString(16) }]
-      });
-    } catch (switchErr) {
-      if (switchErr.code === 4902) {
-        await window.ethereum.request({
-          method: 'wallet_addEthereumChain',
-          params: [{
-            chainId: '0x' + net.chainId.toString(16),
-            chainName: net.name,
-            rpcUrls: [net.rpc],
-            nativeCurrency: { name: net.symbol, symbol: net.symbol, decimals: 18 },
-            blockExplorerUrls: [net.explorer]
-          }]
-        });
-      } else if (switchErr.code === 4001) {
-        addLog('Conexão cancelada pelo usuário.', 'warn');
-        return;
-      }
+    const record = await readCryptexWalletRecord();
+    if (!record || !record.encryptedMnemonic || !record.address) {
+      throw new Error('Nenhuma carteira encontrada. Crie ou restaure sua carteira no Cryptex primeiro.');
     }
-
-    // Solicita as contas — isso abre o popup da própria wallet do usuário.
-    const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
-    if(!accounts || !accounts.length) throw new Error('Nenhuma conta autorizada.');
-
-    state.browserProvider = new ethers.BrowserProvider(window.ethereum);
-    state.provider = state.browserProvider;
-    state.wallet = await state.browserProvider.getSigner(); // signer da extensão, nunca uma chave crua
-    state.walletAddress = accounts[0];
-
-    const trunc = state.walletAddress.slice(0,6)+'...'+state.walletAddress.slice(-4);
-    document.getElementById('walletAddress').textContent = '✓ Conectado: ' + trunc;
-    addLog(`✓ Carteira conectada via wallet do usuário: ${trunc} | Rede: ${net.name}`, 'success');
+    if (record.network && record.network !== 'ethereum') throw new Error('O Trader Bot Manual está configurado para Ethereum. Selecione Ethereum no Cryptex antes de desbloquear.');
+    const password = window.prompt('Digite a senha da carteira Cryptex para desbloquear o Trader Bot nesta sessão:');
+    if (password === null) return;
+    if (!password) throw new Error('A senha da carteira Cryptex é necessária para desbloquear a assinatura local.');
+    const mnemonic = decryptCryptexMnemonic(record.encryptedMnemonic, password);
+    if (!mnemonic) throw new Error('Senha incorreta ou carteira Cryptex inválida.');
+    const derived = ethers.Wallet.fromPhrase(mnemonic);
+    if (derived.address.toLowerCase() !== String(record.address).toLowerCase()) {
+      throw new Error('O endereço derivado não corresponde à carteira Cryptex. Operação bloqueada.');
+    }
+    const net = NETWORKS[CONFIG.network];
+    const provider = new ethers.JsonRpcProvider(net.rpc, net.chainId);
+    state.provider = provider;
+    state.browserProvider = null;
+    state.wallet = derived.connect(provider);
+    state.walletAddress = derived.address;
+    const trunc = state.walletAddress.slice(0,6) + '...' + state.walletAddress.slice(-4);
+    const addressEl = document.getElementById('walletAddress');
+    if (addressEl) addressEl.textContent = '✓ Carteira Cryptex: ' + trunc;
     state.apiStatus.provider = true;
     updateAPIStatus();
-    updateConnectionBar('connected', `Conectado à ${net.name} — ${trunc}`);
+    updateConnectionBar('connected', `Cryptex ${net.name} — ${trunc}`);
     await refreshBalance();
     updateBalance();
-    addLog('Clique em INICIAR para ativar o bot.', 'info');
-
-    // Se o usuário trocar de conta ou rede na própria extensão, refletimos aqui.
-    window.ethereum.removeListener?.('accountsChanged', handleAccountsChanged);
-    window.ethereum.on?.('accountsChanged', handleAccountsChanged);
-    window.ethereum.removeListener?.('chainChanged', () => window.location.reload());
-    window.ethereum.on?.('chainChanged', () => window.location.reload());
-  } catch(e) {
-    addLog('✗ Erro ao conectar carteira: ' + e.message, 'error');
-    updateConnectionBar('', 'Erro na carteira — veja o log');
-  }
+    addLog(`✓ Carteira nativa Cryptex desbloqueada: ${trunc} | ${net.name}. Assinatura automática ativa para o Trader Bot.`, 'success');
+    addLog('Clique em INICIAR para executar a estratégia. As ordens e aprovações de contrato serão assinadas pela carteira Cryptex sem popup externo.', 'info');
+  } catch (e) {
+    addLog('✗ Erro ao desbloquear carteira Cryptex: ' + e.message, 'error');
+    updateConnectionBar('', 'Falha ao desbloquear Cryptex — veja o log');
+  } finally { cryptexWalletUnlocking = false; }
 }
 
-async function handleAccountsChanged(accounts) {
-  if(!accounts || !accounts.length) {
-    addLog('Carteira desconectada.', 'warn');
-    state.wallet = null; state.walletAddress = null;
-    updateConnectionBar('', 'Desconectado');
-    return;
+async function handleAccountsChanged() {
+  // Não há contas injetadas: o endereço é fixo à carteira Cryptex desbloqueada.
+  if (!state.wallet) {
+    state.walletAddress = null;
+    updateConnectionBar('', 'Carteira Cryptex bloqueada');
   }
-  state.wallet = await state.browserProvider.getSigner();
-  state.walletAddress = accounts[0];
-  const trunc = accounts[0].slice(0,6)+'...'+accounts[0].slice(-4);
-  addLog(`Conta trocada: ${trunc}`, 'info');
-  await refreshBalance();
-  updateBalance();
 }
 
 async function changeNetwork() {
-  CONFIG.network = 'ethereum'; // única rede suportada
-  if(state.wallet) {
-    // Reconecta pedindo à extensão para trocar de rede — mantém o mesmo padrão não-custodial.
-    await connectWallet();
+  CONFIG.network = 'ethereum'; // rede atualmente suportada pelo Trader Bot Manual
+  if (state.walletAddress) {
+    try {
+      const net = NETWORKS[CONFIG.network];
+      const provider = new ethers.JsonRpcProvider(net.rpc, net.chainId);
+      const current = state.wallet;
+      state.provider = provider;
+      state.wallet = new ethers.Wallet(current.privateKey, provider);
+      await refreshBalance();
+      updateBalance();
+      addLog('Rede RPC atualizada mantendo a mesma carteira Cryptex.', 'info');
+    } catch (e) { addLog('Falha ao atualizar RPC: ' + e.message, 'error'); }
   }
 }
-
 
 /** Garante que o par selecionado existe e tem contratos válidos. */
 function assertActivePair() {
