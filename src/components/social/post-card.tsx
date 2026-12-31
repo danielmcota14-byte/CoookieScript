@@ -55,7 +55,7 @@ export function PostCard({ post, onNeedAuth }: Props) {
           onClick={() => handleVote(1)}
           className={cn(
             "rounded p-0.5 hover:bg-muted",
-            myVote === 1 && "text-blue-500"
+            myVote === 1 && "text-orange-500"
           )}
           aria-label="Upvote"
         >
@@ -64,7 +64,7 @@ export function PostCard({ post, onNeedAuth }: Props) {
         <span
           className={cn(
             "text-xs font-bold tabular-nums",
-            score > 0 && "text-blue-500",
+            score > 0 && "text-orange-500",
             score < 0 && "text-blue-500"
           )}
         >

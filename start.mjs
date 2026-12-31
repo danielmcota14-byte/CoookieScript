@@ -159,6 +159,7 @@ const MIME = {
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".map": "application/json",
+  ".apk": "application/vnd.android.package-archive",
   ".txt": "text/plain; charset=utf-8",
 };
 

@@ -560,7 +560,7 @@
       state.charts.preco = new Chart(ctx, {
         type: 'line',
         data: { labels: labels, datasets: [
-          { label: 'Preço', data: closes, borderColor: '#356be9', backgroundColor: 'rgba(53,107,233,.12)', fill: true, pointRadius: 0, borderWidth: 2 },
+          { label: 'Preço', data: closes, borderColor: '#ff8a1f', backgroundColor: 'rgba(255,138,31,.12)', fill: true, pointRadius: 0, borderWidth: 2 },
           { label: 'SMA20', data: state.analysis.sma20Series, borderColor: '#2a6fb0', pointRadius: 0, borderWidth: 1.5, spanGaps: true },
           { label: 'SMA50', data: state.analysis.sma50Series, borderColor: '#1f8a5b', pointRadius: 0, borderWidth: 1.5, spanGaps: true }
         ]},
@@ -574,7 +574,7 @@
         type: 'line',
         data: { labels: labels, datasets: [
           { label: 'RSI(14)', data: state.analysis.rsiSeries, borderColor: '#7a5f4b', pointRadius: 0, borderWidth: 2 },
-          { label: '70', data: labels.map(function () { return 70; }), borderColor: '#2257d2', borderDash: [4, 4], pointRadius: 0, borderWidth: 1 },
+          { label: '70', data: labels.map(function () { return 70; }), borderColor: '#d23a22', borderDash: [4, 4], pointRadius: 0, borderWidth: 1 },
           { label: '30', data: labels.map(function () { return 30; }), borderColor: '#1f8a5b', borderDash: [4, 4], pointRadius: 0, borderWidth: 1 }
         ]},
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { boxWidth: 10, font: { size: 11 } } } }, scales: { y: { min: 0, max: 100, ticks: { font: { size: 10 } } }, x: { ticks: { maxTicksLimit: 8, font: { size: 10 } } } } }
@@ -645,7 +645,7 @@
       var bars = intradaySim(d.price, a.atr, d.symbol + '-intra');
       state.charts.intra = new Chart(ctx, {
         type: 'line',
-        data: { labels: bars.map(function (_, i) { return (i * 5) + ' min'; }), datasets: [{ label: 'Intraday 5min (simulado)', data: bars.map(function (b) { return b.c; }), borderColor: '#356be9', pointRadius: 0, borderWidth: 2, fill: true, backgroundColor: 'rgba(53,107,233,.10)' }] },
+        data: { labels: bars.map(function (_, i) { return (i * 5) + ' min'; }), datasets: [{ label: 'Intraday 5min (simulado)', data: bars.map(function (b) { return b.c; }), borderColor: '#ff8a1f', pointRadius: 0, borderWidth: 2, fill: true, backgroundColor: 'rgba(255,138,31,.10)' }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { boxWidth: 10, font: { size: 11 } } } }, scales: { x: { ticks: { maxTicksLimit: 8, font: { size: 10 } } }, y: { ticks: { font: { size: 10 } } } } }
       });
     }
@@ -680,7 +680,7 @@
       state.charts.patr = new Chart(ctx, {
         type: 'line',
         data: { labels: labels, datasets: [
-          { label: 'Estratégia', data: bt.equity, borderColor: '#356be9', pointRadius: 0, borderWidth: 2 },
+          { label: 'Estratégia', data: bt.equity, borderColor: '#ff8a1f', pointRadius: 0, borderWidth: 2 },
           { label: 'Buy & hold', data: bhEq, borderColor: '#2a6fb0', pointRadius: 0, borderWidth: 1.5 }
         ]},
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { boxWidth: 10, font: { size: 11 } } } }, scales: { x: { ticks: { maxTicksLimit: 8, font: { size: 10 } } }, y: { ticks: { font: { size: 10 } } } } }

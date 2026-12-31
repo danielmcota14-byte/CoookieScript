@@ -49,12 +49,12 @@
 :root {
   --radius: 1.15rem;
   --background: #ffffff;
-  --foreground: #0c111d;
+  --foreground: #151515;
   --card: #ffffff;
-  --card-foreground: #0c111d;
+  --card-foreground: #151515;
   --popover: #ffffff;
-  --popover-foreground: #0c111d;
-  --primary: #1f4fd8;
+  --popover-foreground: #151515;
+  --primary: #ff5b1a;
   --primary-foreground: #ffffff;
   --secondary: #fff0e9;
   --secondary-foreground: #171717;
@@ -66,26 +66,26 @@
   --destructive-foreground: #ffffff;
   --border: #ece9e6;
   --input: #e8e4e0;
-  --ring: #1f4fd8;
+  --ring: #ff5b1a;
   --sidebar: #ffffff;
   --sidebar-foreground: #171717;
-  --sidebar-primary: #1f4fd8;
+  --sidebar-primary: #ff5b1a;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #fff0e9;
   --sidebar-accent-foreground: #171717;
   --sidebar-border: #f0ece9;
-  --sidebar-ring: #1f4fd8;
-  --link: #205be6;
+  --sidebar-ring: #ff5b1a;
+  --link: #f45112;
 }
 
 .dark {
-  --background: #0c111d;
+  --background: #151515;
   --foreground: #f7f5f3;
   --card: #202020;
   --card-foreground: #f7f5f3;
   --popover: #202020;
   --popover-foreground: #f7f5f3;
-  --primary: #6c93ff;
+  --primary: #ff6a2b;
   --primary-foreground: #ffffff;
   --secondary: #30251f;
   --secondary-foreground: #f7f5f3;
@@ -94,19 +94,19 @@
   --accent: #38271f;
   --accent-foreground: #ffffff;
   --destructive: #f87171;
-  --destructive-foreground: #0c111d;
+  --destructive-foreground: #151515;
   --border: #393431;
   --input: #49413c;
-  --ring: #5884ec;
+  --ring: #ff7a45;
   --sidebar: #1d1d1d;
   --sidebar-foreground: #f7f5f3;
-  --sidebar-primary: #6c93ff;
+  --sidebar-primary: #ff6a2b;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #30251f;
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: #393431;
-  --sidebar-ring: #5884ec;
-  --link: #6c93ef;
+  --sidebar-ring: #ff7a45;
+  --link: #ff8b5c;
 }
 
 @layer base {
@@ -153,6 +153,6 @@ main h1, main h2, main h3 { font-family: "Outfit", system-ui, sans-serif; letter
 .tile-e { left: 5%; top: 42%; background: #f8f8f8; }
 .tile-f { right: 8%; top: 48%; }
 .tile-g { left: 38%; bottom: -48%; background: #f7f7f7; }
-.cryptex-orange { position: absolute; z-index: 1; left: 40%; top: 28%; width: 17%; aspect-ratio: 1; border-radius: 23px; background: linear-gradient(145deg,#5f8aed 0%,#1957e6 58%,#174ece 100%); box-shadow: 0 12px 24px rgba(25,87,230,.25); }
+.cryptex-orange { position: absolute; z-index: 1; left: 40%; top: 28%; width: 17%; aspect-ratio: 1; border-radius: 23px; background: linear-gradient(145deg,#ff9a4d 0%,#ff4f00 58%,#e53e00 100%); box-shadow: 0 12px 24px rgba(255,79,0,.25); }
 .cryptex-pills { scrollbar-width: none; }
 .cryptex-pills::-webkit-scrollbar { display: none; }

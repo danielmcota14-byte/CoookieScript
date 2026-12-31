@@ -141,7 +141,7 @@ function PostPage() {
             <button
               type="button"
               onClick={() => handleVote(1)}
-              className={cn("rounded p-0.5 hover:bg-muted", myVote === 1 && "text-blue-500")}
+              className={cn("rounded p-0.5 hover:bg-muted", myVote === 1 && "text-orange-500")}
             >
               <ArrowBigUp className="h-5 w-5" />
             </button>
